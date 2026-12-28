@@ -186,7 +186,7 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
     )
     target_include_directories(numkit_m_codegen_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/../codegen/tests
+        ${_MCG_CG_SDIR}/tests
     )
     target_compile_definitions(numkit_m_codegen_test PRIVATE NUMKIT_TEST_CMAKE_BIN="${CMAKE_COMMAND}")
     if(DEFINED _KEEL_GUIDELINES_CMAKE_DIR AND EXISTS "${_KEEL_GUIDELINES_CMAKE_DIR}/KeelCheckGuidelines.cmake")
@@ -201,6 +201,82 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
         GTest::gtest_main
     )
     add_test(NAME numkit_m_codegen_test COMMAND numkit_m_codegen_test)
+
+    set(_mcg_saved_bt ${NUMKIT_BUILD_TESTS})
+    set(NUMKIT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    foreach(_mcg_tdep math linalg io str)
+        if(NOT TARGET numkit_${_mcg_tdep})
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${_mcg_tdep}/CMakeLists.txt")
+                add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../${_mcg_tdep}" _deps/numkit_${_mcg_tdep})
+            else()
+                FetchContent_Declare(
+                    numkit_${_mcg_tdep}
+                    GIT_REPOSITORY https://github.com/numkit/${_mcg_tdep}.git
+                    GIT_TAG main
+                )
+                FetchContent_MakeAvailable(numkit_${_mcg_tdep})
+            endif()
+        endif()
+    endforeach()
+    set(NUMKIT_BUILD_TESTS ${_mcg_saved_bt} CACHE BOOL "" FORCE)
+
+    numkit_collect_aot_static_deps(_MCG_TEST_SDK_LIBS _MCG_TEST_SDK_INCS
+        numkit_m_codegen numkit_math numkit_linalg numkit_io numkit_str)
+    numkit_format_cxx_string_array(_MCG_TEST_SDK_LIBS_INIT ${_MCG_TEST_SDK_LIBS})
+    numkit_format_cxx_string_array(_MCG_TEST_SDK_INCS_INIT ${_MCG_TEST_SDK_INCS})
+    set(_MCG_TEST_PATHS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated/m_codegen_test_sdk_paths.hpp")
+    string(CONCAT _MCG_TEST_PATHS_TEXT
+        "#pragma once\n"
+        "#define NUMKIT_MCG_TEST_SDK_LIBS_INIT ${_MCG_TEST_SDK_LIBS_INIT}\n"
+        "#define NUMKIT_MCG_TEST_SDK_INCS_INIT ${_MCG_TEST_SDK_INCS_INIT}\n"
+    )
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    set(_MCG_WRITE_TEST_PATHS TRUE)
+    if(EXISTS "${_MCG_TEST_PATHS_HDR}")
+        file(READ "${_MCG_TEST_PATHS_HDR}" _MCG_EXISTING_TEST_PATHS)
+        if(_MCG_EXISTING_TEST_PATHS STREQUAL "${_MCG_TEST_PATHS_TEXT}")
+            set(_MCG_WRITE_TEST_PATHS FALSE)
+        endif()
+    endif()
+    if(_MCG_WRITE_TEST_PATHS)
+        file(WRITE "${_MCG_TEST_PATHS_HDR}" "${_MCG_TEST_PATHS_TEXT}")
+    endif()
+
+    add_executable(numkit_m_codegen_e2e_test
+        tests/wave_c3_emitter_test.cpp
+        tests/sdk_e2e/aot_test.cpp
+        tests/sdk_e2e/driver_test.cpp
+        tests/sdk_e2e/tiered_test.cpp
+        tests/sdk_e2e/transfer_diff_test.cpp
+        tests/sdk_e2e/wave_c4_differential_e2e_test.cpp
+        tests/sdk_e2e/wave_c5_polish_test.cpp
+    )
+    target_include_directories(numkit_m_codegen_e2e_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${_MCG_CG_SDIR}/tests
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
+    )
+    target_compile_definitions(numkit_m_codegen_e2e_test PRIVATE NUMKIT_TEST_CMAKE_BIN="${CMAKE_COMMAND}")
+    if(DEFINED _KEEL_GUIDELINES_CMAKE_DIR AND EXISTS "${_KEEL_GUIDELINES_CMAKE_DIR}/KeelCheckGuidelines.cmake")
+        target_compile_definitions(numkit_m_codegen_e2e_test PRIVATE
+            NUMKIT_TEST_KEEL_CHECK_SCRIPT="${_KEEL_GUIDELINES_CMAKE_DIR}/KeelCheckGuidelines.cmake")
+    elseif(DEFINED FETCHCONTENT_SOURCE_DIR_KEEL AND EXISTS "${FETCHCONTENT_SOURCE_DIR_KEEL}/cmake/KeelCheckGuidelines.cmake")
+        target_compile_definitions(numkit_m_codegen_e2e_test PRIVATE
+            NUMKIT_TEST_KEEL_CHECK_SCRIPT="${FETCHCONTENT_SOURCE_DIR_KEEL}/cmake/KeelCheckGuidelines.cmake")
+    endif()
+    target_link_libraries(numkit_m_codegen_e2e_test PRIVATE
+        numkit_m_codegen
+        numkit_math
+        numkit_linalg
+        numkit_io
+        numkit_str
+        GTest::gtest_main
+    )
+    if(MSVC)
+        target_compile_options(numkit_m_codegen_e2e_test PRIVATE /W3 /MP /bigobj)
+    endif()
+    add_test(NAME numkit_m_codegen_e2e_test COMMAND numkit_m_codegen_e2e_test)
 endif()
 
 # ── Benchmarks ────────────────────────────────────────────────────────────

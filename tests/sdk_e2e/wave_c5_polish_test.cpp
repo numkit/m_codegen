@@ -8,7 +8,6 @@
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/codegen/rt_keel_math.hpp>
 #include <numkit/m_codegen/rt_sdk.hpp>
-#include "cli_host.hpp"
 #include "test_engine.hpp"
 #include <numkit/engine/engine.hpp>
 #include <numkit/value/value.hpp>
@@ -64,7 +63,7 @@ bool runPureKeelPlugin(keel::StringRef src, keel::StringRef entry,
     const keel::String libPath = keel::path_join(dir, keel::format("{}{}", entry, libExt()));
     const numkit::codegen::aot::CompileOptions copts =
         em.requiresSdk
-            ? driver::defaultMSdkCompileOptions(numkit::cli_host::cliSdkHostProfile(), /*forPlugin=*/true)
+            ? driver::defaultMSdkCompileOptions(numkit::test_support::testSdkHostProfile(), /*forPlugin=*/true)
             : numkit::codegen::aot::defaultPluginCompileOptions();
     const auto cr = numkit::codegen::aot::compileToSharedLibrary(em.cppSource, libPath, copts);
     EXPECT_TRUE(cr.ok()) << cr.log.c_str();

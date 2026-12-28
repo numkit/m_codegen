@@ -6,7 +6,6 @@
 
 #include <gtest/gtest.h>
 
-#include "cli_host.hpp"
 #include <numkit/codegen/aot.hpp>
 #include <numkit/codegen/lang_aot_backend.hpp>
 #include <numkit/m_codegen/driver.hpp>
@@ -73,7 +72,7 @@ TEST(WaveC4, ChainedDynamicLvaluesAndAnonClosureMatchEngine)
         root, keel::format("case_dyn{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    opts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
+    opts.sdkProfile = numkit::test_support::testSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(scriptPath, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -159,7 +158,7 @@ TEST(WaveC4, MultiOutputRecursionClassesAndScriptOrigin)
         root, keel::format("run_all{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    opts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
+    opts.sdkProfile = numkit::test_support::testSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(script, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -192,7 +191,7 @@ TEST(WaveC4, CliPureKeelAndPluginBuildE2E)
                     "end\n"
                     "disp(s);\n").is_ok());
 
-    numkit::cli_host::LazyAotCliHostState hostState;
+    numkit::test_support::TestAotCliHostState hostState;
     const keel::StringRef pureArgs[5] = {
         pureScript.as_ref(), "--pure-keel", "--build", "-o", pureExe.as_ref()
     };

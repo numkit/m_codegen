@@ -3,7 +3,6 @@
 
 #include <gtest/gtest.h>
 
-#include "cli_host.hpp"
 #include <numkit/codegen/aot.hpp>
 #include <keel_guidelines_test_helper.hpp>
 #include <numkit/m_codegen/driver.hpp>
@@ -117,7 +116,7 @@ TEST(WaveC3, SdkHybridMultiFileScriptE2E)
 
     KeelEmitOptions eopts;
     eopts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    eopts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
+    eopts.sdkProfile = numkit::test_support::testSdkHostProfile();
     eopts.emitMain = true;
     KeelEmitResult em = emitKeelCpp(mod, eopts);
 
