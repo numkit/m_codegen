@@ -352,7 +352,7 @@ struct JitSessionImpl {
 
         const keel::String key = computeCacheKey(
             mSource, entryName, paramTypes, opts.enableBridge, aotModules,
-            opts.sdkProfile.engineFactoryExpr.as_ref());
+            opts.sdkProfile.engineInitStmts.as_ref());
         const keel::String finalLibPath = keel::path_join(
             resolvedCacheDir, keel::format("{}{}", key, sharedLibExt()));
 
@@ -466,17 +466,21 @@ keel::String computeCacheKey(keel::StringRef mSource, keel::StringRef entryName,
                              keel::ArrayRef<InferredType> paramTypes,
                              bool enableBridge,
                              keel::ArrayRef<sys::AotModuleDef> aotModules,
-                             keel::StringRef sdkFactoryId)
+                             keel::ArrayRef<keel::String> sdkInitStmts)
 {
     keel::crypto::Sha256 sha;
-    sha.update(keel::StringRef("numkit-jit-cache-keel-v13|"));
+    sha.update(keel::StringRef("numkit-jit-cache-keel-v14|"));
     const keel::String cxxEnv = sys::envGet("NUMKIT_CXX");
     const keel::StringRef cxxId = cxxEnv.empty() ? keel::StringRef(NUMKIT_CODEGEN_AOT_CXX) : cxxEnv.as_ref();
     const keel::String header = keel::format(
-        "abi={}|cxx={}|portable={}|bridge={}|sdk={}|entry={}|params=",
+        "abi={}|cxx={}|portable={}|bridge={}|entry={}|params=",
         keel::u32{NUMKIT_PLUGIN_ABI_VERSION}, cxxId, sys::envGet("NUMKIT_AOT_PORTABLE"),
-        enableBridge ? 1 : 0, sdkFactoryId, entryName);
+        enableBridge ? 1 : 0, entryName);
     sha.update(header.as_ref());
+    if (!sdkInitStmts.empty()) {
+        sha.update(keel::StringRef("|sdk="));
+        for (const auto &st : sdkInitStmts) { sha.update(st.as_ref()); sha.update(keel::StringRef(";")); }
+    }
     for (keel::usize i = 0u; i < paramTypes.size(); ++i) {
         if (i > 0u) sha.update(keel::StringRef(","));
         const keel::String ts = paramTypes[i].str();

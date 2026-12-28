@@ -12,7 +12,7 @@
 
 #include <numkit/m_codegen/transfer.hpp>
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <numkit/engine/engine.hpp>
 
 #include <gtest/gtest.h>
@@ -26,7 +26,7 @@ using namespace numkit::m_codegen;
 class TransferDiff : public ::testing::Test
 {
 public:
-    numkit::StandardEngine engine;
+    numkit::test_support::TestEngine engine;
     TransferRegistry       reg;
 
     void SetUp() override

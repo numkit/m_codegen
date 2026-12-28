@@ -7,7 +7,7 @@
 #include <numkit/codegen/lang_aot_backend.hpp>
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/engine/engine.hpp>
-#include <numkit/bundle/standard_library.hpp>
+#include "test_engine.hpp"
 
 #include <keel/exception.h>
 #include <keel/fs.h>

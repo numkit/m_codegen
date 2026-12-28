@@ -97,12 +97,10 @@ void emitMainTail(EmitCtx &ctx, const IrFunction &entry,
     ctx.emitLine("try {");
     ++ctx.indent;
     if (ctx.mod.requiresSdk) {
-        if (!sdkProfile.engineFactoryExpr.empty())
-            ctx.emitLine(keel::format("m_rt::SdkSession sdk({});", sdkProfile.engineFactoryExpr));
+        if (!sdkProfile.engineInitStmts.empty())
+            ctx.emitLine("m_rt::SdkSession sdk(&_nk_init_sdk_engine);");
         else
             ctx.emitLine("m_rt::SdkSession sdk;");
-        for (const auto &stmt : sdkProfile.mainInitStmts)
-            ctx.emitLine(stmt);
         for (const auto &cs : ctx.mod.embeddedClassSources)
             ctx.emitLine(keel::format("sdk.registerEmbeddedClass({});", escapeCppString(cs)));
         for (const auto &ms : ctx.mod.embeddedMSources)
@@ -142,9 +140,8 @@ void emitInvokeEntryIntoOuts(EmitCtx &ctx, const IrFunction &entry,
                              const numkit::codegen::SdkHostProfile &sdkProfile)
 {
     if (ctx.mod.requiresSdk) {
-        if (!sdkProfile.engineFactoryExpr.empty())
-            ctx.emitLine(keel::format("static thread_local m_rt::SdkSession sdk({});",
-                                      sdkProfile.engineFactoryExpr));
+        if (!sdkProfile.engineInitStmts.empty())
+            ctx.emitLine("static thread_local m_rt::SdkSession sdk(&_nk_init_sdk_engine);");
         else
             ctx.emitLine("static thread_local m_rt::SdkSession sdk;");
     }
@@ -254,12 +251,10 @@ KeelEmitResult emitKeelCpp(const IrModule &mod, const KeelEmitOptions &opts)
         ctx.emitLine(keel::format("#include {}", inc));
     if (mod.requiresSdk) {
         ctx.emitLine("#include <numkit/m_codegen/rt_sdk.hpp>");
+        if (!opts.sdkProfile.engineInitStmts.empty())
+            ctx.emitLine("#include <numkit/engine/engine.hpp>");
         for (const auto &hdr : opts.sdkProfile.headers)
             ctx.emitLine(keel::format("#include {}", hdr));
-        if (mode == numkit::codegen::LowerMode::SdkExecutable && opts.emitMain) {
-            for (const auto &mhdr : opts.sdkProfile.mainHeaders)
-                ctx.emitLine(keel::format("#include {}", mhdr));
-        }
     } else if (needPluginHdr) {
         ctx.emitLine("#include <numkit/codegen/rt_value_bridge.hpp>");
     }
@@ -268,6 +263,14 @@ KeelEmitResult emitKeelCpp(const IrModule &mod, const KeelEmitOptions &opts)
     ctx.emitLine("namespace {");
     ctx.emitLine("namespace rt = numkit::codegen::rt;");
     if (mod.requiresSdk) ctx.emitLine("namespace m_rt = numkit::m_codegen::rt;");
+    if (mod.requiresSdk && !opts.sdkProfile.engineInitStmts.empty()) {
+        ctx.emitLine("void _nk_init_sdk_engine(numkit::Engine &eng) {");
+        ++ctx.indent;
+        for (const auto &stmt : opts.sdkProfile.engineInitStmts)
+            ctx.emitLine(stmt);
+        --ctx.indent;
+        ctx.emitLine("}");
+    }
     ctx.emitLine("");
 
     // Struct definitions

@@ -18,11 +18,11 @@ namespace numkit::m_codegen::rt {
 
 namespace {
 
-keel::UniquePtr<Engine> createDefaultSdkEngine(SdkEngineFactoryFn factory, keel::Allocator *mr)
+keel::UniquePtr<Engine> createDefaultSdkEngine(SdkEngineInitFn initFn, keel::Allocator *mr)
 {
-    if (factory != nullptr) return factory(mr);
     auto eng = mr ? keel::make_unique<Engine>(mr) : keel::make_unique<Engine>();
-    m_lang::install(*eng);
+    m_lang::installLanguageRuntime(*eng);
+    if (initFn != nullptr) initFn(*eng);
     return eng;
 }
 
@@ -74,7 +74,7 @@ struct SdkSession::Impl {
     keel::UniquePtr<jit::JitSession> jitSession;
     keel::Mutex                      mu;
 
-    explicit Impl(SdkEngineFactoryFn factory) : engine(createDefaultSdkEngine(factory, nullptr))
+    explicit Impl(SdkEngineInitFn initFn) : engine(createDefaultSdkEngine(initFn, nullptr))
     {
         addPluginSearchPaths(engine->pluginLoader());
         if (sys::envGet("NUMKIT_JIT") == "1") {
@@ -87,7 +87,7 @@ struct SdkSession::Impl {
     }
 };
 
-SdkSession::SdkSession(SdkEngineFactoryFn factory) : impl_(keel::make_unique<Impl>(factory)) {}
+SdkSession::SdkSession(SdkEngineInitFn initFn) : impl_(keel::make_unique<Impl>(initFn)) {}
 SdkSession::~SdkSession() = default;
 SdkSession::SdkSession(SdkSession &&) noexcept = default;
 SdkSession &SdkSession::operator=(SdkSession &&) noexcept = default;

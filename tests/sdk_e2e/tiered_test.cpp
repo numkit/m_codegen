@@ -2,7 +2,7 @@
 //
 // Tiered Native JIT tests over the pure-keel pipeline (`numkit_jit_call` + ABI v3).
 
-#include <numkit/bundle/standard_engine.hpp>
+#include "test_engine.hpp"
 #include <numkit/codegen/aot.hpp>
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/m_codegen/jit.hpp>
@@ -34,8 +34,8 @@ TEST(CodegenTiered, ScalarFunctionRegisteredMatchesInterpreter)
     opts.cacheDir = cacheDir.clone();
     jit::JitSession session(opts);
 
-    numkit::StandardEngine jitEngine;
-    numkit::StandardEngine refEngine;
+    numkit::test_support::TestEngine jitEngine;
+    numkit::test_support::TestEngine refEngine;
     refEngine.eval(src);
 
     const auto spec = driver::parseTypeSpec("double, double");
@@ -82,8 +82,8 @@ TEST(CodegenTiered, ArrayInputScalarOutputAndArrayOutputParity)
     opts.cacheDir = cacheDir.clone();
     jit::JitSession session(opts);
 
-    numkit::StandardEngine jitEngine;
-    numkit::StandardEngine refEngine;
+    numkit::test_support::TestEngine jitEngine;
+    numkit::test_support::TestEngine refEngine;
     refEngine.eval(src);
 
     keel::discard(session.registerCompiledFunction(
@@ -134,8 +134,8 @@ TEST(CodegenTiered, MultiOutputAndSubfunctionParity)
     opts.cacheDir = cacheDir.clone();
     jit::JitSession session(opts);
 
-    numkit::StandardEngine jitEngine;
-    numkit::StandardEngine refEngine;
+    numkit::test_support::TestEngine jitEngine;
+    numkit::test_support::TestEngine refEngine;
     refEngine.eval(src);
 
     keel::discard(session.registerCompiledFunction(
@@ -177,7 +177,7 @@ TEST(CodegenTiered, PersistentDiskCacheAndDynamicFallback)
         "r1 = poly_entry(m, 4.0);\n"
         "r2 = poly_entry({42.0}, 8.0);\n";
 
-    numkit::StandardEngine refEngine;
+    numkit::test_support::TestEngine refEngine;
     refEngine.eval(src);
     refEngine.eval(workload, true);
 
@@ -190,7 +190,7 @@ TEST(CodegenTiered, PersistentDiskCacheAndDynamicFallback)
         opts.largeArrayElemThreshold = 1u;
         jit::JitSession s1(opts);
 
-        numkit::StandardEngine eng1;
+        numkit::test_support::TestEngine eng1;
         s1.attachToEngine(eng1);
         eng1.eval(src);
         eng1.eval(workload, true);

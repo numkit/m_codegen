@@ -1,12 +1,12 @@
+#include "test_engine.hpp"
 // tests/sdk_e2e/wave_c4_differential_e2e_test.cpp
 //
 // Wave C4 differential end-to-end tests comparing compiled pure-keel / hybrid
-// executables and plugins against StandardEngine.
+// executables and plugins against numkit::test_support::TestEngine.
 
 #include <gtest/gtest.h>
 
-#include <numkit/bundle/aot_cli_host.hpp>
-#include <numkit/bundle/standard_engine.hpp>
+#include "cli_host.hpp"
 #include <numkit/codegen/aot.hpp>
 #include <numkit/codegen/lang_aot_backend.hpp>
 #include <numkit/m_codegen/driver.hpp>
@@ -60,8 +60,8 @@ TEST(WaveC4, ChainedDynamicLvaluesAndAnonClosureMatchEngine)
 
     ASSERT_TRUE(keel::fs_write_text(scriptPath, src).is_ok());
 
-    // Reference: StandardEngine.
-    numkit::StandardEngine refEng;
+    // Reference: numkit::test_support::TestEngine.
+    numkit::test_support::TestEngine refEng;
     const auto ev = refEng.evalSafe(src);
     ASSERT_TRUE(ev.ok) << ev.errorMessage.c_str();
     const auto refA = refEng.eval("cache.alpha.grid(2, 3)", true).toScalar();
@@ -73,7 +73,7 @@ TEST(WaveC4, ChainedDynamicLvaluesAndAnonClosureMatchEngine)
         root, keel::format("case_dyn{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    opts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
+    opts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(scriptPath, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -159,7 +159,7 @@ TEST(WaveC4, MultiOutputRecursionClassesAndScriptOrigin)
         root, keel::format("run_all{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    opts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
+    opts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(script, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -192,7 +192,7 @@ TEST(WaveC4, CliPureKeelAndPluginBuildE2E)
                     "end\n"
                     "disp(s);\n").is_ok());
 
-    numkit::bundle::LazyAotCliHostState hostState;
+    numkit::cli_host::LazyAotCliHostState hostState;
     const keel::StringRef pureArgs[5] = {
         pureScript.as_ref(), "--pure-keel", "--build", "-o", pureExe.as_ref()
     };
@@ -233,7 +233,7 @@ TEST(WaveC4, CliPureKeelAndPluginBuildE2E)
     };
     ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", plugArgs, true, hostState.asCliHost()), 0);
 
-    auto eng = numkit::makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     ASSERT_TRUE(eng->pluginLoader().loadModule(plugLib, "c4cli"));
     const auto ev = eng->evalSafe("out = c4cli.dot_gain([1 2 3], [4 5 6], 2.0);");
     ASSERT_TRUE(ev.ok) << ev.errorMessage.c_str();

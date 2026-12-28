@@ -97,7 +97,7 @@ struct CompiledSpecialization {
                                            keel::ArrayRef<InferredType> paramTypes,
                                            bool enableBridge = false,
                                            keel::ArrayRef<sys::AotModuleDef> aotModules = {},
-                                           keel::StringRef sdkFactoryId = {});
+                                           keel::ArrayRef<keel::String> sdkInitStmts = {});
 
 struct JitSessionImpl;
 

@@ -1,9 +1,9 @@
+#include "test_engine.hpp"
 // tests/codegen/wave_c3_emitter_test.cpp — Wave C3 Pure-keel C++20 emitter E2E tests.
 
 #include <gtest/gtest.h>
 
-#include <numkit/bundle/aot_cli_host.hpp>
-#include <numkit/bundle/standard_library.hpp>
+#include "cli_host.hpp"
 #include <numkit/codegen/aot.hpp>
 #include <keel_guidelines_test_helper.hpp>
 #include <numkit/m_codegen/driver.hpp>
@@ -117,7 +117,7 @@ TEST(WaveC3, SdkHybridMultiFileScriptE2E)
 
     KeelEmitOptions eopts;
     eopts.mode = numkit::codegen::LowerMode::SdkExecutable;
-    eopts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
+    eopts.sdkProfile = numkit::cli_host::cliSdkHostProfile();
     eopts.emitMain = true;
     KeelEmitResult em = emitKeelCpp(mod, eopts);
 
@@ -174,7 +174,7 @@ TEST(WaveC3, CanonicalPluginAbiV3LoadModuleE2E)
         em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions());
     ASSERT_TRUE(cr.ok()) << cr.log.c_str() << "\nSOURCE:\n" << em.cppSource.c_str();
 
-    auto eng = numkit::makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     ASSERT_TRUE(eng->pluginLoader().loadModule(libPath, "c3plug"));
     auto res = eng->evalSafe("[t, p] = c3plug.fast_metrics([1 2 3 4], 2.5);");
     ASSERT_TRUE(res.ok) << res.errorMessage.c_str();

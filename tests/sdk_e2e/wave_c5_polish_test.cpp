@@ -8,8 +8,8 @@
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/codegen/rt_keel_math.hpp>
 #include <numkit/m_codegen/rt_sdk.hpp>
-#include <numkit/bundle/aot_cli_host.hpp>
-#include <numkit/bundle/standard_library.hpp>
+#include "cli_host.hpp"
+#include "test_engine.hpp"
 #include <numkit/engine/engine.hpp>
 #include <numkit/value/value.hpp>
 
@@ -64,7 +64,7 @@ bool runPureKeelPlugin(keel::StringRef src, keel::StringRef entry,
     const keel::String libPath = keel::path_join(dir, keel::format("{}{}", entry, libExt()));
     const numkit::codegen::aot::CompileOptions copts =
         em.requiresSdk
-            ? driver::defaultMSdkCompileOptions(numkit::bundle::bundleSdkHostProfile(), /*forPlugin=*/true)
+            ? driver::defaultMSdkCompileOptions(numkit::cli_host::cliSdkHostProfile(), /*forPlugin=*/true)
             : numkit::codegen::aot::defaultPluginCompileOptions();
     const auto cr = numkit::codegen::aot::compileToSharedLibrary(em.cppSource, libPath, copts);
     EXPECT_TRUE(cr.ok()) << cr.log.c_str();
@@ -167,7 +167,7 @@ TEST(WaveC5Polish, BlasGemmAndLapackSolvePureKeel)
     const keel::f64 bMat[6] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
     for (keel::usize i = 0u; i < 6u; ++i) B.dataMut<keel::f64>()[i] = bMat[i];
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("A", A);
     eng->setVariable("b", b);
@@ -204,7 +204,7 @@ TEST(WaveC5Polish, ComplexPowerAndVmathPureKeel)
     wd[0u] = keel::c64(0.5, -0.25); wd[1u] = keel::c64(1.2, 0.3); wd[2u] = keel::c64(-0.4, 0.8);
     xd[0u] = 0.25; xd[1u] = 1.0; xd[2u] = 2.5;
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("z", z);
     eng->setVariable("w", w);
@@ -242,7 +242,7 @@ TEST(WaveC5Polish, Native2DSlicesAndLaplacianStencilPureKeel)
         for (keel::usize i = 0u; i < 5u; ++i)
             ud[j * 5u + i] = keel::as<keel::f64>((i + 1u) * (j + 2u));
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("U", U);
     const Value expected = eng->eval("stencil2d(U)", true);
@@ -360,7 +360,7 @@ TEST(WaveC5Polish, LoopHoistingBoundsCheckAndGrowthParity)
     Value x = Value::matrix(1u, 5u, ValueType::DOUBLE, nullptr);
     for (keel::usize i = 0u; i < 5u; ++i) x.dataMut<keel::f64>()[i] = keel::as<keel::f64>(i + 1u);
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("x", x);
     const Value expected = eng->eval("hoist_loop(x, 5)", true);
@@ -492,7 +492,7 @@ TEST(WaveC5Polish, OrthogonalVmathLogAtan2ModAnglePureKeel)
     xd[0u] = -2.3; xd[1u] = 0.5; xd[2u] = 3.7;
     wd[0u] = 1.1;  wd[1u] = -0.8; wd[2u] = 2.4;
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("z", z);
     eng->setVariable("x", x);
@@ -621,7 +621,7 @@ TEST(WaveC5Polish, RtKeelDelegatesToVmathAndLinalgParity)
     EXPECT_TRUE(numkit::codegen::rt::fn_isinf(zInf));
     EXPECT_FALSE(numkit::codegen::rt::fn_isfinite(zInf));
 
-    auto eng = makeStandardEngine();
+    auto eng = numkit::test_support::makeTestEngine();
     eng->eval(kSrc, true);
     eng->setVariable("A", A);
     eng->setVariable("xNan", xNan);
