@@ -9,7 +9,6 @@
 #include <numkit/sys/env.hpp>
 #include <numkit/value/cell_ops.hpp>
 
-#include <keel/atomic.h>
 #include <keel/exception.h>
 #include <keel/format.h>
 #include <keel/fs.h>
@@ -19,12 +18,9 @@ namespace numkit::m_codegen::rt {
 
 namespace {
 
-keel::Atomic<SdkEngineFactoryFn> gSdkEngineFactory{nullptr};
-
-keel::UniquePtr<Engine> createDefaultSdkEngine(keel::Allocator *mr)
+keel::UniquePtr<Engine> createDefaultSdkEngine(SdkEngineFactoryFn factory, keel::Allocator *mr)
 {
-    SdkEngineFactoryFn fn = gSdkEngineFactory.load(keel::MemoryOrder::Acquire);
-    if (fn) return fn(mr);
+    if (factory != nullptr) return factory(mr);
     auto eng = mr ? keel::make_unique<Engine>(mr) : keel::make_unique<Engine>();
     m_lang::install(*eng);
     return eng;
@@ -78,7 +74,7 @@ struct SdkSession::Impl {
     keel::UniquePtr<jit::JitSession> jitSession;
     keel::Mutex                      mu;
 
-    Impl() : engine(createDefaultSdkEngine(nullptr))
+    explicit Impl(SdkEngineFactoryFn factory) : engine(createDefaultSdkEngine(factory, nullptr))
     {
         addPluginSearchPaths(engine->pluginLoader());
         if (sys::envGet("NUMKIT_JIT") == "1") {
@@ -91,12 +87,7 @@ struct SdkSession::Impl {
     }
 };
 
-void setDefaultSdkEngineFactory(SdkEngineFactoryFn fn) noexcept
-{
-    gSdkEngineFactory.store(fn, keel::MemoryOrder::Release);
-}
-
-SdkSession::SdkSession() : impl_(keel::make_unique<Impl>()) {}
+SdkSession::SdkSession(SdkEngineFactoryFn factory) : impl_(keel::make_unique<Impl>(factory)) {}
 SdkSession::~SdkSession() = default;
 SdkSession::SdkSession(SdkSession &&) noexcept = default;
 SdkSession &SdkSession::operator=(SdkSession &&) noexcept = default;

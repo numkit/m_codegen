@@ -4,8 +4,10 @@
 // Tiered Native JIT powered by the pure-keel pipeline:
 //   ProjectGraph -> Typed Lowering IR -> Pure-keel C++20 (`numkit_jit_call`) -> SHA-256 disk cache.
 
+#include <numkit/codegen/aot.hpp>
 #include <numkit/m_codegen/type_lattice.hpp>
 #include <numkit/engine/engine.hpp>
+#include <numkit/sys/aot_module.hpp>
 #include <numkit/value/value.hpp>
 
 #include <keel/array.h>
@@ -17,17 +19,19 @@
 namespace numkit::m_codegen::jit {
 
 struct JitOptions {
-    keel::String cacheDir;
-    bool         enableDiskCache         = true;
-    bool         enableBridge            = false;
-    keel::usize  hotThreshold            = 2u;
-    keel::usize  largeArrayElemThreshold = 65536u;
-    keel::usize  maxDiskCacheBytes       = 256u * 1024u * 1024u;
-    keel::usize  maxDiskCacheFiles       = 512u;
+    keel::String                    cacheDir;
+    numkit::codegen::SdkHostProfile sdkProfile;
+    bool                            enableDiskCache         = true;
+    bool                            enableBridge            = false;
+    keel::usize                     hotThreshold            = 2u;
+    keel::usize                     largeArrayElemThreshold = 65536u;
+    keel::usize                     maxDiskCacheBytes       = 256u * 1024u * 1024u;
+    keel::usize                     maxDiskCacheFiles       = 512u;
 
     JitOptions() noexcept = default;
     JitOptions(const JitOptions &o)
         : cacheDir(o.cacheDir.clone()),
+          sdkProfile(o.sdkProfile.clone()),
           enableDiskCache(o.enableDiskCache), enableBridge(o.enableBridge),
           hotThreshold(o.hotThreshold),
           largeArrayElemThreshold(o.largeArrayElemThreshold),
@@ -37,6 +41,7 @@ struct JitOptions {
     {
         if (this != &o) {
             cacheDir                = o.cacheDir.clone();
+            sdkProfile              = o.sdkProfile.clone();
             enableDiskCache         = o.enableDiskCache;
             enableBridge            = o.enableBridge;
             hotThreshold            = o.hotThreshold;
@@ -90,7 +95,9 @@ struct CompiledSpecialization {
 [[nodiscard]] keel::String computeCacheKey(keel::StringRef mSource,
                                            keel::StringRef entryName,
                                            keel::ArrayRef<InferredType> paramTypes,
-                                           bool enableBridge = false);
+                                           bool enableBridge = false,
+                                           keel::ArrayRef<sys::AotModuleDef> aotModules = {},
+                                           keel::StringRef sdkFactoryId = {});
 
 struct JitSessionImpl;
 

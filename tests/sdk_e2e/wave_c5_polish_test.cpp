@@ -4,9 +4,11 @@
 // COW unboxTensorView, and SdkSession tiered JIT.
 
 #include <numkit/codegen/aot.hpp>
+#include <keel_guidelines_test_helper.hpp>
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/codegen/rt_keel_math.hpp>
 #include <numkit/m_codegen/rt_sdk.hpp>
+#include <numkit/bundle/aot_cli_host.hpp>
 #include <numkit/bundle/standard_library.hpp>
 #include <numkit/engine/engine.hpp>
 #include <numkit/value/value.hpp>
@@ -54,14 +56,17 @@ bool runPureKeelPlugin(keel::StringRef src, keel::StringRef entry,
     opts.paramTypes = driver::parseTypeSpec(typeSpec);
     const KeelEmitResult em = driver::transpileSource(src, opts, keel::format("{}.m", entry));
     if (outRequiresSdk) *outRequiresSdk = em.requiresSdk;
-    const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
+    const keel::String gdiag = numkit::codegen::test::checkKeelGuidelines(em.cppSource);
     EXPECT_TRUE(gdiag.empty()) << gdiag.c_str();
     if (!gdiag.empty()) return false;
 
     const keel::String dir = makeScratchDir(tag);
     const keel::String libPath = keel::path_join(dir, keel::format("{}{}", entry, libExt()));
-    const auto cr = numkit::codegen::aot::compileToSharedLibrary(
-        em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions(em.requiresSdk));
+    const numkit::codegen::aot::CompileOptions copts =
+        em.requiresSdk
+            ? driver::defaultMSdkCompileOptions(numkit::bundle::bundleSdkHostProfile(), /*forPlugin=*/true)
+            : numkit::codegen::aot::defaultPluginCompileOptions();
+    const auto cr = numkit::codegen::aot::compileToSharedLibrary(em.cppSource, libPath, copts);
     EXPECT_TRUE(cr.ok()) << cr.log.c_str();
     if (!cr.ok()) return false;
 
@@ -462,7 +467,7 @@ TEST(WaveC5Polish, LoopHoistingBoundsCheckAndGrowthParity)
     EXPECT_FALSE(emU.requiresSdk);
     EXPECT_NE(emU.cppSource.find("rt::uninit2"), keel::kInvalidIndex);
     EXPECT_NE(emU.cppSource.find("__restrict"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(emU.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(emU.cppSource).empty());
 }
 
 TEST(WaveC5Polish, OrthogonalVmathLogAtan2ModAnglePureKeel)
@@ -517,7 +522,7 @@ TEST(WaveC5Polish, HermeticInstalledSdkPrefixCheck)
     opts.paramTypes = driver::parseTypeSpec("double[]");
     const KeelEmitResult em = driver::transpileSource(src, opts, "sdk_smoke.m");
     EXPECT_FALSE(em.requiresSdk);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
     EXPECT_NE(em.cppSource.find("rt::fn_hypot"), keel::kInvalidIndex);
 
     // Direct pure-keel runtime check: zerosNd must zero-initialize all elements.

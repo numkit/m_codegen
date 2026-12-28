@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <numkit/bundle/aot_cli_host.hpp>
 #include <numkit/bundle/standard_engine.hpp>
 #include <numkit/codegen/aot.hpp>
 #include <numkit/codegen/lang_aot_backend.hpp>
@@ -72,6 +73,7 @@ TEST(WaveC4, ChainedDynamicLvaluesAndAnonClosureMatchEngine)
         root, keel::format("case_dyn{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
+    opts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(scriptPath, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -157,6 +159,7 @@ TEST(WaveC4, MultiOutputRecursionClassesAndScriptOrigin)
         root, keel::format("run_all{}", keel::process_exe_extension()));
     driver::BuildOptions opts;
     opts.mode = numkit::codegen::LowerMode::SdkExecutable;
+    opts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
     const numkit::codegen::aot::CompileResult cr = driver::compileFileToExecutable(script, exePath, opts);
     ASSERT_TRUE(cr.ok()) << cr.log.c_str();
 
@@ -189,13 +192,30 @@ TEST(WaveC4, CliPureKeelAndPluginBuildE2E)
                     "end\n"
                     "disp(s);\n").is_ok());
 
+    numkit::bundle::LazyAotCliHostState hostState;
     const keel::StringRef pureArgs[5] = {
         pureScript.as_ref(), "--pure-keel", "--build", "-o", pureExe.as_ref()
     };
-    ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", pureArgs, true), 0);
+    ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", pureArgs, true, hostState.asCliHost()), 0);
     const numkit::codegen::aot::RunResult rr = numkit::codegen::aot::runExecutable(pureExe);
     EXPECT_EQ(rr.exitCode, 0) << rr.log.c_str();
     EXPECT_NE(rr.log.find("55"), keel::kInvalidIndex) << rr.log.c_str();
+
+    // Build and run a hybrid SDK script via CLI host profile.
+    const keel::String hybridSrc = keel::path_join(root, "hybrid_cli.m");
+    const keel::String hybridExe = keel::path_join(
+        root, keel::format("hybrid_cli{}", keel::process_exe_extension()));
+    ASSERT_TRUE(keel::fs_write_text(
+                    hybridSrc,
+                    "val = eval('20 + 22');\n"
+                    "fprintf('HYB=%d\\n', val);\n").is_ok());
+    const keel::StringRef hybridArgs[4] = {
+        hybridSrc.as_ref(), "--build", "-o", hybridExe.as_ref()
+    };
+    ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", hybridArgs, true, hostState.asCliHost()), 0);
+    const numkit::codegen::aot::RunResult hrr = numkit::codegen::aot::runExecutable(hybridExe);
+    EXPECT_EQ(hrr.exitCode, 0) << hrr.log.c_str();
+    EXPECT_NE(hrr.log.find("HYB=42"), keel::kInvalidIndex) << hrr.log.c_str();
 
     // Build and load a plugin via CLI.
     const keel::String plugSrc = keel::path_join(root, "dot_gain.m");
@@ -211,7 +231,7 @@ TEST(WaveC4, CliPureKeelAndPluginBuildE2E)
         plugSrc.as_ref(), "--plugin", "dot_gain", "--namespace", "c4cli",
         "--args", "double[], double[], double", "-o", plugLib.as_ref()
     };
-    ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", plugArgs, true), 0);
+    ASSERT_EQ(numkit::codegen::driver::runCodegenCli("numkit", plugArgs, true, hostState.asCliHost()), 0);
 
     auto eng = numkit::makeStandardEngine();
     ASSERT_TRUE(eng->pluginLoader().loadModule(plugLib, "c4cli"));

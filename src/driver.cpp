@@ -1,6 +1,7 @@
 // src/codegen/driver.cpp — see numkit/codegen/driver.hpp.
 
 #include <numkit/m_codegen/driver.hpp>
+#include <m_codegen_sdk_paths.hpp>
 
 #include <keel/exception.h>
 #include <keel/format.h>
@@ -105,14 +106,9 @@ KeelEmitResult lowerAndEmit(const ProjectGraph &pg, const BuildOptions &opts)
     eopts.mode            = opts.mode;
     eopts.exportName      = opts.exportName.clone();
     eopts.pluginNamespace = opts.pluginNamespace.clone();
+    eopts.sdkProfile      = opts.sdkProfile.clone();
     eopts.emitMain        = opts.emitMain;
     KeelEmitResult res = emitKeelCpp(mod, eopts);
-    if (opts.enforceKeelGuidelines) {
-        const keel::String diag = numkit::codegen::aot::validateGeneratedKeelGuidelines(res.cppSource);
-        if (!diag.empty())
-            throw keel::Exception(
-                keel::format("generated C++ violates keel guidelines: {}", diag).c_str());
-    }
     return res;
 }
 
@@ -122,6 +118,9 @@ ProjectOptions toProjectOptions(const BuildOptions &opts)
     popts.entryName   = opts.entryName.clone();
     popts.recursive   = opts.recursiveSearch;
     popts.searchPaths = opts.searchPaths.clone();
+    popts.aotModules  = opts.aotModules.clone();
+    popts.autoloadFn  = opts.autoloadFn;
+    popts.autoloadCtx = opts.autoloadCtx;
     return popts;
 }
 
@@ -133,6 +132,32 @@ void cleanupBuildArtifacts(keel::StringRef outPath)
 }
 
 } // namespace
+
+numkit::codegen::aot::CompileOptions defaultMSdkCompileOptions(
+    const numkit::codegen::SdkHostProfile &hostProfile,
+    bool forPlugin)
+{
+    numkit::codegen::aot::CompileOptions opts =
+        forPlugin ? numkit::codegen::aot::defaultPluginCompileOptions()
+                  : numkit::codegen::aot::defaultKeelCompileOptions();
+    static constexpr keel::StringRef kMSdkIncs[] = {
+        NUMKIT_M_CODEGEN_SDK_INCS_INIT,
+        ""
+    };
+    static constexpr keel::StringRef kMSdkLibs[] = {
+        NUMKIT_M_CODEGEN_SDK_LIBS_INIT,
+        ""
+    };
+    numkit::codegen::aot::applyLayeredSdkProfile(
+        opts,
+        keel::ArrayRef<keel::StringRef>(kMSdkIncs, sizeof(kMSdkIncs) / sizeof(kMSdkIncs[0])),
+        keel::ArrayRef<keel::StringRef>(kMSdkLibs, sizeof(kMSdkLibs) / sizeof(kMSdkLibs[0])),
+        "numkit/m_codegen/rt_sdk.hpp",
+        "numkit_m_codegen");
+    if (!hostProfile.empty())
+        numkit::codegen::aot::applySdkHostProfile(opts, hostProfile);
+    return opts;
+}
 
 keel::Array<InferredType> parseTypeSpec(keel::StringRef spec)
 {
@@ -201,10 +226,12 @@ numkit::codegen::aot::CompileResult compileFileToExecutable(keel::StringRef file
         effective.mode = numkit::codegen::LowerMode::SdkExecutable;
     effective.emitMain = true;
     const KeelEmitResult em = transpileFile(filePath, effective);
-    const numkit::codegen::aot::CompileOptions copts =
+    numkit::codegen::aot::CompileOptions copts =
         (effective.mode == numkit::codegen::LowerMode::PureKeel || !em.requiresSdk)
             ? numkit::codegen::aot::defaultKeelCompileOptions()
-            : numkit::codegen::aot::defaultSdkCompileOptions();
+            : defaultMSdkCompileOptions(effective.sdkProfile, /*forPlugin=*/false);
+    numkit::codegen::aot::appendExtraAotDeps(copts, em.extraIncludeDirs.as_ref(),
+                                             em.extraLinkLibs.as_ref());
     if (effective.targetArch == numkit::codegen::aot::TargetArch::Wasm32) {
         return numkit::codegen::aot::CompileResult(numkit::codegen::aot::CompileStatus::Unavailable,
                                   keel::String::from("wasm32 target is not supported for .m files"));
@@ -224,7 +251,11 @@ numkit::codegen::aot::CompileResult compileFileToPlugin(keel::StringRef filePath
     if (effective.exportName.empty())
         effective.exportName = keel::String::from(keel::path_stem(filePath));
     const KeelEmitResult em = transpileFile(filePath, effective);
-    const numkit::codegen::aot::CompileOptions copts = numkit::codegen::aot::defaultPluginCompileOptions(em.requiresSdk);
+    numkit::codegen::aot::CompileOptions copts =
+        em.requiresSdk ? defaultMSdkCompileOptions(effective.sdkProfile, /*forPlugin=*/true)
+                       : numkit::codegen::aot::defaultPluginCompileOptions();
+    numkit::codegen::aot::appendExtraAotDeps(copts, em.extraIncludeDirs.as_ref(),
+                                             em.extraLinkLibs.as_ref());
     const numkit::codegen::aot::CompileResult cr = numkit::codegen::aot::compileToSharedLibrary(em.cppSource, outLibPath, copts);
     cleanupBuildArtifacts(outLibPath);
     return cr;

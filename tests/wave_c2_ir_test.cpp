@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <numkit/m_codegen/ir.hpp>
+#include <numkit/m_codegen/keel_emitter.hpp>
 #include <numkit/m_codegen/project_graph.hpp>
 
 #include <keel/exception.h>
@@ -215,6 +216,97 @@ TEST(WaveC2, PolymorphicMonomorphizationAndClasses)
     }
     EXPECT_EQ(idSpecs, 2u) << mod.dumpSummary().c_str();
     EXPECT_TRUE(stmtHasExprKind(mod.functions[0u].body.get(), IrExprKind::MethodCall));
+}
+
+TEST(WaveC2Ir, AotModuleDefBareQualifiedIsolationAndTypeFilter)
+{
+    numkit::sys::AotModuleDef mod;
+    mod.name = keel::String::from("mydsp");
+    mod.includes.push_back(keel::String::from("<numkit/mydsp/aot.hpp>"));
+    mod.includeDirs.push_back(keel::String::from("C:/dummy/mydsp"));
+    mod.linkLibs.push_back(keel::String::from("mydsp_lib"));
+    numkit::sys::AotFnDef fn;
+    fn.name = keel::String::from("myfft");
+    fn.minArgs = 1;
+    fn.maxArgs = 1;
+    fn.retKind = numkit::sys::AotTypeTag::MatC64;
+    fn.cppFuncName = keel::String::from("numkit::mydsp::aot::myfft");
+    fn.scope = numkit::ExportScope::CoreBuiltin;
+    fn.paramTypes.push_back(numkit::sys::AotTypeTag::MatRealOrComplexF64);
+    mod.funcs.push_back(keel::move(fn));
+
+    // 1. Standard core module: bare and qualified calls lower to PureKeel.
+    {
+        ProjectOptions popts;
+        popts.aotModules.push_back(mod.clone());
+        const ProjectGraph pg = buildProjectGraphFromSource(
+            "function y = run(x)\n"
+            "  a = myfft(x);\n"
+            "  b = mydsp.myfft(x);\n"
+            "  y = real(a) + real(b);\n"
+            "end\n",
+            "<aot_test>", popts);
+        keel::Array<InferredType> ptypes;
+        ptypes.push_back(InferredType::concrete(numkit::ValueType::DOUBLE, Shape::rowVector()));
+        ASSERT_EQ(pg.aotModules.size(), 1u);
+        ASSERT_TRUE(pg.registry.has("myfft"));
+        ASSERT_TRUE(pg.registry.has("mydsp.myfft"));
+        ASSERT_NE(pg.findBareAotFn("myfft", ptypes.as_ref()).fn, nullptr);
+        keel::Array<ArgInfo> ainfos;
+        ainfos.push_back(ArgInfo::of(ptypes[0u].clone()));
+        const InferredType rtCheck = pg.registry.apply("myfft", ainfos.as_ref());
+        ASSERT_TRUE(rtCheck.isConcrete()) << rtCheck.str().c_str();
+        const IrModule ir = lowerProjectToIr(pg, ptypes.as_ref(), numkit::codegen::LowerMode::PureKeel);
+        EXPECT_FALSE(ir.requiresSdk) << ir.dumpSummary().c_str();
+        EXPECT_TRUE(stmtHasExprKind(ir.functions[0u].body.get(), IrExprKind::AotCall));
+        KeelEmitOptions eopts;
+        eopts.mode = numkit::codegen::LowerMode::PureKeel;
+        eopts.emitMain = false;
+        const KeelEmitResult em = emitKeelCpp(ir, eopts);
+        const keel::usize incPos = em.cppSource.find("#include <numkit/mydsp/aot.hpp>");
+        const keel::usize nsPos = em.cppSource.find("namespace {");
+        EXPECT_NE(incPos, keel::kInvalidIndex);
+        EXPECT_NE(nsPos, keel::kInvalidIndex);
+        EXPECT_LT(incPos, nsPos);
+        EXPECT_NE(em.cppSource.find("numkit::mydsp::aot::myfft("), keel::kInvalidIndex);
+        ASSERT_EQ(em.extraLinkLibs.size(), 1u);
+        EXPECT_EQ(em.extraLinkLibs[0u], "mydsp_lib");
+    }
+
+    // 2. Non-matching scalar arg falls back to SDK instead of emitting invalid C++.
+    {
+        ProjectOptions popts;
+        popts.aotModules.push_back(mod.clone());
+        const ProjectGraph pg = buildProjectGraphFromSource(
+            "function y = run()\n"
+            "  y = myfft(5.0);\n"
+            "end\n",
+            "<aot_scalar_reject>", popts);
+        const IrModule ir = lowerProjectToIr(pg, {}, numkit::codegen::LowerMode::SdkExecutable);
+        EXPECT_TRUE(ir.requiresSdk);
+    }
+
+    // 3. Isolated plugin: qualified call stays PureKeel, bare call falls back to SDK.
+    {
+        numkit::sys::AotModuleDef iso = mod.clone();
+        iso.isPlugin = true;
+        iso.isIsolated = true;
+        ProjectOptions popts;
+        popts.aotModules.push_back(iso.clone());
+        const ProjectGraph pgQual = buildProjectGraphFromSource(
+            "function y = run(x)\n"
+            "  y = real(mydsp.myfft(x));\n"
+            "end\n", "<aot_iso_qual>", popts);
+        keel::Array<InferredType> ptypes;
+        ptypes.push_back(InferredType::concrete(numkit::ValueType::DOUBLE, Shape::rowVector()));
+        EXPECT_FALSE(lowerProjectToIr(pgQual, ptypes.as_ref(), numkit::codegen::LowerMode::PureKeel).requiresSdk);
+
+        const ProjectGraph pgBare = buildProjectGraphFromSource(
+            "function y = run(x)\n"
+            "  y = real(myfft(x));\n"
+            "end\n", "<aot_iso_bare>", popts);
+        EXPECT_TRUE(lowerProjectToIr(pgBare, ptypes.as_ref(), numkit::codegen::LowerMode::SdkExecutable).requiresSdk);
+    }
 }
 
 } // namespace

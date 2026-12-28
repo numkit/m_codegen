@@ -110,6 +110,7 @@ target_include_directories(numkit_m_codegen
         $<INSTALL_INTERFACE:include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 target_link_libraries(numkit_m_codegen
     PUBLIC
@@ -118,6 +119,29 @@ target_link_libraries(numkit_m_codegen
     PRIVATE
         keel::crypto
 )
+
+get_target_property(_MCG_CG_SDIR numkit_codegen_core SOURCE_DIR)
+include("${_MCG_CG_SDIR}/cmake/NumkitCollectAotDeps.cmake")
+numkit_collect_aot_static_deps(_MCG_SDK_LIBS _MCG_SDK_INCS numkit_m_codegen)
+numkit_format_cxx_string_array(_MCG_SDK_LIBS_INIT ${_MCG_SDK_LIBS})
+numkit_format_cxx_string_array(_MCG_SDK_INCS_INIT ${_MCG_SDK_INCS})
+set(_MCG_PATHS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated/m_codegen_sdk_paths.hpp")
+string(CONCAT _MCG_PATHS_TEXT
+    "#pragma once\n"
+    "#define NUMKIT_M_CODEGEN_SDK_LIBS_INIT ${_MCG_SDK_LIBS_INIT}\n"
+    "#define NUMKIT_M_CODEGEN_SDK_INCS_INIT ${_MCG_SDK_INCS_INIT}\n"
+)
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(_MCG_WRITE_PATHS TRUE)
+if(EXISTS "${_MCG_PATHS_HDR}")
+    file(READ "${_MCG_PATHS_HDR}" _MCG_EXISTING_PATHS)
+    if(_MCG_EXISTING_PATHS STREQUAL "${_MCG_PATHS_TEXT}")
+        set(_MCG_WRITE_PATHS FALSE)
+    endif()
+endif()
+if(_MCG_WRITE_PATHS)
+    file(WRITE "${_MCG_PATHS_HDR}" "${_MCG_PATHS_TEXT}")
+endif()
 
 if(DEFINED FETCHCONTENT_SOURCE_DIR_KEEL
    AND EXISTS "${FETCHCONTENT_SOURCE_DIR_KEEL}/cmake/KeelGuidelines.cmake"
@@ -162,7 +186,16 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
     )
     target_include_directories(numkit_m_codegen_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../codegen/tests
     )
+    target_compile_definitions(numkit_m_codegen_test PRIVATE NUMKIT_TEST_CMAKE_BIN="${CMAKE_COMMAND}")
+    if(DEFINED _KEEL_GUIDELINES_CMAKE_DIR AND EXISTS "${_KEEL_GUIDELINES_CMAKE_DIR}/KeelCheckGuidelines.cmake")
+        target_compile_definitions(numkit_m_codegen_test PRIVATE
+            NUMKIT_TEST_KEEL_CHECK_SCRIPT="${_KEEL_GUIDELINES_CMAKE_DIR}/KeelCheckGuidelines.cmake")
+    elseif(DEFINED FETCHCONTENT_SOURCE_DIR_KEEL AND EXISTS "${FETCHCONTENT_SOURCE_DIR_KEEL}/cmake/KeelCheckGuidelines.cmake")
+        target_compile_definitions(numkit_m_codegen_test PRIVATE
+            NUMKIT_TEST_KEEL_CHECK_SCRIPT="${FETCHCONTENT_SOURCE_DIR_KEEL}/cmake/KeelCheckGuidelines.cmake")
+    endif()
     target_link_libraries(numkit_m_codegen_test PRIVATE
         numkit_m_codegen
         GTest::gtest_main

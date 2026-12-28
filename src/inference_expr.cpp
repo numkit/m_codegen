@@ -295,6 +295,16 @@ AbstractValue inferExpr(const ASTNode &expr, const TypeEnv &env,
             }
             return {rt, ConstVal::unknown()};
         }
+        // Qualified AOT module call `mod.fn(args)` when `mod` is not a local variable.
+        if (callee.type == NodeType::FIELD_ACCESS && !callee.children.empty()
+            && callee.children[0] && callee.children[0]->type == NodeType::IDENTIFIER) {
+            const keel::StringRef modName = callee.children[0]->strValue.as_ref();
+            if (!env.has(modName)) {
+                const keel::String qualKey = keel::format("{}.{}", modName, callee.strValue);
+                if (reg.has(qualKey))
+                    return {reg.apply(qualKey, argInfos), ConstVal::unknown()};
+            }
+        }
         // s.v(k) / s.a.v(k): indexing a struct array FIELD (field-flattening). The callee is
         // FIELD_ACCESS on a non-object base var -> index the field-local array.
         // (An object method obj.m(args) falls through to the method path below.)

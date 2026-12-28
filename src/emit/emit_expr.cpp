@@ -4,6 +4,7 @@
 
 #include <keel/format.h>
 #include <keel/math.h>
+#include <numkit/codegen/aot_call_emit.hpp>
 
 namespace numkit::m_codegen::emit_detail {
 
@@ -390,6 +391,22 @@ keel::String emitExpr(const IrExpr &ex, EmitCtx &ctx)
     }
     case IrExprKind::BuiltinCall:
         return emitBuiltinExpr(ex, ctx);
+
+    case IrExprKind::AotCall: {
+        keel::Array<keel::String> posArgs;
+        posArgs.reserve(ex.args.size());
+        for (keel::usize i = 0u; i < ex.args.size(); ++i)
+            posArgs.push_back(ex.args[i] ? emitExpr(*ex.args[i], ctx) : keel::String{});
+        if (ex.aotFnIdx >= 0 && keel::as<keel::usize>(ex.aotFnIdx) < ctx.mod.aotFns.size())
+            return numkit::codegen::emitAotFnCallCpp(
+                ctx.mod.aotFns[keel::as<keel::usize>(ex.aotFnIdx)], posArgs.as_ref());
+        keel::String argList;
+        for (keel::usize i = 0u; i < posArgs.size(); ++i) {
+            if (i > 0u) argList.append(", ");
+            argList.append(posArgs[i].as_ref());
+        }
+        return keel::format("{}({})", ex.strVal, argList);
+    }
 
     case IrExprKind::MethodCall:
         if (ex.boolVal)

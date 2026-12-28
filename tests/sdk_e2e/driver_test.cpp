@@ -3,6 +3,7 @@
 // Unit tests for the unified pure-keel codegen driver (`driver.hpp`).
 
 #include <numkit/codegen/aot.hpp>
+#include <keel_guidelines_test_helper.hpp>
 #include <numkit/codegen/lang_aot_backend.hpp>
 #include <numkit/m_codegen/driver.hpp>
 #include <numkit/engine/engine.hpp>
@@ -57,7 +58,7 @@ TEST(Driver, TranspileSolePureKeelScalarFunction)
     EXPECT_FALSE(em.requiresSdk);
     EXPECT_NE(em.cppSource.find("return "), keel::kInvalidIndex);
     EXPECT_EQ(em.cppSource.find("rt_sdk.hpp"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
 }
 
 TEST(Driver, TranspileNamedEntryWithArrayArg)
@@ -74,7 +75,7 @@ TEST(Driver, TranspileNamedEntryWithArrayArg)
     EXPECT_FALSE(em.requiresSdk);
     EXPECT_NE(em.cppSource.find("biquad"), keel::kInvalidIndex);
     EXPECT_NE(em.cppSource.find("rt::Tensor<keel::f64>"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
 }
 
 TEST(Driver, ArityMismatchThrows)
@@ -130,7 +131,7 @@ TEST(Driver, HybridScriptUsesSdkFallbackCleanly)
         opts, "hybrid.m");
     EXPECT_TRUE(em.requiresSdk);
     EXPECT_NE(em.cppSource.find("rt_sdk.hpp"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
 }
 
 TEST(Driver, TranspileToPluginEmitsAbiV3Hook)
@@ -150,7 +151,7 @@ TEST(Driver, TranspileToPluginEmitsAbiV3Hook)
     EXPECT_NE(em.cppSource.find("numkit_plugin_init"), keel::kInvalidIndex);
     EXPECT_NE(em.cppSource.find("my_sum"), keel::kInvalidIndex);
     EXPECT_NE(em.cppSource.find("drvns"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
 }
 
 TEST(Driver, TranspileToPluginAllowsArrayOutput)
@@ -191,7 +192,7 @@ TEST(Driver, TranspileFileWithSearchPaths)
     const KeelEmitResult em = driver::transpileFile(entryFile, opts);
     EXPECT_FALSE(em.requiresSdk);
     EXPECT_NE(em.cppSource.find("cube_plus"), keel::kInvalidIndex);
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(em.cppSource).empty());
 
     keel::discard(keel::fs_remove_all(root));
 }

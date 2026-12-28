@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <numkit/codegen/aot.hpp>
+#include <keel_guidelines_test_helper.hpp>
+#include <numkit/m_codegen/driver.hpp>
 #include <numkit/m_codegen/inference.hpp>
 #include <numkit/m_codegen/project_graph.hpp>
 #include <numkit/codegen/rt_keel.hpp>
@@ -76,14 +78,16 @@ TEST(WaveC1, ValidateGeneratedKeelGuidelines)
         "    keel::discard(msg);\n"
         "    return x > 0.0 ? 0 : 1;\n"
         "}\n";
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(clean).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(clean).empty());
 
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("#include <vector>\n").empty());
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("std::string s;\n").empty());
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("double x = 1.0;\n").empty());
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("int x = 1;\n").empty());
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("size_t n = 0;\n").empty());
-    EXPECT_FALSE(numkit::codegen::aot::validateGeneratedKeelGuidelines("auto f() { (void)1; }\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("#include <vector>\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("std::string s;\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("double x = 1.0;\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("int x = 1;\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("size_t n = 0;\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("auto f() { (void)1; }\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("#include <guikit/window.hpp>\n").empty());
+    EXPECT_FALSE(numkit::codegen::test::checkKeelGuidelines("#ifdef _WIN32\n#endif\n").empty());
 }
 
 TEST(WaveC1, AotPureKeelProfileEndToEnd)
@@ -100,7 +104,7 @@ TEST(WaveC1, AotPureKeelProfileEndToEnd)
         "    numkit::codegen::rt::disp(acc);\n"
         "    return 0;\n"
         "}\n";
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(src).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(src).empty());
 
     auto opts = numkit::codegen::aot::defaultKeelCompileOptions();
     ASSERT_FALSE(opts.includeDirs.empty());
@@ -140,9 +144,9 @@ TEST(WaveC1, AotSdkHybridProfileEndToEnd)
         "        return 2;\n"
         "    }\n"
         "}\n";
-    EXPECT_TRUE(numkit::codegen::aot::validateGeneratedKeelGuidelines(src).empty());
+    EXPECT_TRUE(numkit::codegen::test::checkKeelGuidelines(src).empty());
 
-    auto opts = numkit::codegen::aot::defaultSdkCompileOptions();
+    auto opts = driver::defaultMSdkCompileOptions();
     ASSERT_FALSE(opts.includeDirs.empty());
     ASSERT_FALSE(opts.linkLibs.empty());
 

@@ -2,8 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <numkit/bundle/aot_cli_host.hpp>
 #include <numkit/bundle/standard_library.hpp>
 #include <numkit/codegen/aot.hpp>
+#include <keel_guidelines_test_helper.hpp>
+#include <numkit/m_codegen/driver.hpp>
 #include <numkit/m_codegen/ir.hpp>
 #include <numkit/m_codegen/keel_emitter.hpp>
 #include <numkit/m_codegen/project_graph.hpp>
@@ -58,7 +61,7 @@ TEST(WaveC3, PureKeelMultiFuncAndMatrixE2E)
     KeelEmitResult em = emitKeelCpp(mod, eopts);
     EXPECT_FALSE(em.requiresSdk);
 
-    const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
+    const keel::String gdiag = numkit::codegen::test::checkKeelGuidelines(em.cppSource);
     ASSERT_TRUE(gdiag.empty()) << gdiag.c_str() << "\n" << em.cppSource.c_str();
 
     const auto tmp = keel::fs_temp_dir();
@@ -114,14 +117,16 @@ TEST(WaveC3, SdkHybridMultiFileScriptE2E)
 
     KeelEmitOptions eopts;
     eopts.mode = numkit::codegen::LowerMode::SdkExecutable;
+    eopts.sdkProfile = numkit::bundle::bundleSdkHostProfile();
     eopts.emitMain = true;
     KeelEmitResult em = emitKeelCpp(mod, eopts);
 
-    const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
+    const keel::String gdiag = numkit::codegen::test::checkKeelGuidelines(em.cppSource);
     ASSERT_TRUE(gdiag.empty()) << gdiag.c_str() << "\n" << em.cppSource.c_str();
 
     const keel::String exe = keel::path_join(*tmp, "numkit_wave_c3_sdk_hybrid");
-    const auto cr = numkit::codegen::aot::compileToExecutable(em.cppSource, exe, numkit::codegen::aot::defaultSdkCompileOptions());
+    const auto cr = numkit::codegen::aot::compileToExecutable(
+        em.cppSource, exe, driver::defaultMSdkCompileOptions(eopts.sdkProfile));
     ASSERT_TRUE(cr.ok()) << cr.log.c_str() << "\nSOURCE:\n" << em.cppSource.c_str();
 
     const auto rr = numkit::codegen::aot::runExecutable(exe);
@@ -158,7 +163,7 @@ TEST(WaveC3, CanonicalPluginAbiV3LoadModuleE2E)
     eopts.pluginNamespace = keel::String::from("c3plug");
     KeelEmitResult em = emitKeelCpp(mod, eopts);
 
-    const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
+    const keel::String gdiag = numkit::codegen::test::checkKeelGuidelines(em.cppSource);
     ASSERT_TRUE(gdiag.empty()) << gdiag.c_str() << "\n" << em.cppSource.c_str();
 
     const auto tmp = keel::fs_temp_dir();
@@ -166,7 +171,7 @@ TEST(WaveC3, CanonicalPluginAbiV3LoadModuleE2E)
     const keel::String libPath = keel::path_join(
         *tmp, keel::format("numkit_wave_c3_plugin{}", sharedLibExt()));
     const auto cr = numkit::codegen::aot::compileToSharedLibrary(
-        em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions(/*withSdk=*/false));
+        em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions());
     ASSERT_TRUE(cr.ok()) << cr.log.c_str() << "\nSOURCE:\n" << em.cppSource.c_str();
 
     auto eng = numkit::makeStandardEngine();
@@ -208,7 +213,7 @@ TEST(WaveC3, JitKernelDirectCallE2E)
     eopts.exportName = keel::String::from("axpy_kern");
     KeelEmitResult em = emitKeelCpp(mod, eopts);
 
-    const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
+    const keel::String gdiag = numkit::codegen::test::checkKeelGuidelines(em.cppSource);
     ASSERT_TRUE(gdiag.empty()) << gdiag.c_str() << "\n" << em.cppSource.c_str();
 
     const auto tmp = keel::fs_temp_dir();
@@ -216,7 +221,7 @@ TEST(WaveC3, JitKernelDirectCallE2E)
     const keel::String libPath = keel::path_join(
         *tmp, keel::format("numkit_wave_c3_jit{}", sharedLibExt()));
     const auto cr = numkit::codegen::aot::compileToSharedLibrary(
-        em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions(/*withSdk=*/false));
+        em.cppSource, libPath, numkit::codegen::aot::defaultPluginCompileOptions());
     ASSERT_TRUE(cr.ok()) << cr.log.c_str() << "\nSOURCE:\n" << em.cppSource.c_str();
 
     auto libRes = keel::DynLib::open(libPath);

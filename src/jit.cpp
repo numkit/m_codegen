@@ -4,6 +4,7 @@
 
 #include <numkit/codegen/aot.hpp>
 #include <numkit/codegen/aot_config.hpp>
+#include <numkit/m_codegen/driver.hpp>
 #include <numkit/m_codegen/ir.hpp>
 #include <numkit/m_codegen/keel_emitter.hpp>
 #include <numkit/m_codegen/project_graph.hpp>
@@ -115,21 +116,12 @@ keel::u64 nextTempSequence() noexcept
 }
 
 struct LoadedModule {
-    keel::String cacheKey;
-    keel::String libraryPath;
+    keel::String cacheKey, libraryPath;
     JitCallFn    fn = nullptr;
-
     LoadedModule() noexcept = default;
-    LoadedModule(const LoadedModule &o)
-        : cacheKey(o.cacheKey.clone()), libraryPath(o.libraryPath.clone()), fn(o.fn)
-    {}
-    LoadedModule &operator=(const LoadedModule &o)
-    {
-        if (this != &o) {
-            cacheKey    = o.cacheKey.clone();
-            libraryPath = o.libraryPath.clone();
-            fn          = o.fn;
-        }
+    LoadedModule(const LoadedModule &o) : cacheKey(o.cacheKey.clone()), libraryPath(o.libraryPath.clone()), fn(o.fn) {}
+    LoadedModule &operator=(const LoadedModule &o) {
+        if (this != &o) { cacheKey = o.cacheKey.clone(); libraryPath = o.libraryPath.clone(); fn = o.fn; }
         return *this;
     }
     LoadedModule(LoadedModule &&) noexcept = default;
@@ -144,6 +136,21 @@ struct DispatchSlot {
     JitCallFn    nativeFn     = nullptr;
     keel::String cacheKey;
 };
+
+keel::u64 mixAotModulesFp(keel::u64 baseFp, keel::ArrayRef<sys::AotModuleDef> mods) noexcept
+{
+    keel::u64 h = baseFp ^ 0x9E3779B97F4A7C15ULL;
+    for (const auto &m : mods) {
+        h ^= keel::fnv1a64_chars(m.name.data(), m.name.size());
+        h *= 0x100000001B3ULL;
+        const keel::u64 meta = (keel::as<keel::u64>(m.funcs.size()) << 2u)
+                             | (m.isPlugin ? 2ULL : 0ULL)
+                             | (m.isIsolated ? 1ULL : 0ULL);
+        h ^= meta;
+        h *= 0x100000001B3ULL;
+    }
+    return h;
+}
 
 keel::usize writeHexU64Buf(char *dst, keel::u64 val) noexcept
 {
@@ -245,7 +252,8 @@ struct JitSessionImpl {
             keel::discard(keel::fs_create_dirs(resolvedCacheDir));
     }
 
-    bool validateLibraryOnDisk(keel::StringRef libPath, keel::String &outErr)
+    static bool openValidatedJitLib(keel::StringRef libPath, keel::DynLib &outLib,
+                                    JitCallFn &outFn, keel::String &outErr)
     {
         auto libRes = keel::DynLib::open(libPath);
         if (libRes.is_err()) {
@@ -258,13 +266,21 @@ struct JitSessionImpl {
             outErr = keel::String::from("incompatible plugin ABI version");
             return false;
         }
-        auto fn = lib.symbol<JitCallFn>("numkit_jit_call");
-        if (!fn) {
+        outFn = lib.symbol<JitCallFn>("numkit_jit_call");
+        if (!outFn) {
             outErr = keel::String::from("missing numkit_jit_call symbol");
             return false;
         }
         keel::discard(keel::fs_set_mtime_now(libPath));
+        outLib = keel::move(lib);
         return true;
+    }
+
+    bool validateLibraryOnDisk(keel::StringRef libPath, keel::String &outErr)
+    {
+        keel::DynLib lib;
+        JitCallFn fn = nullptr;
+        return openValidatedJitLib(libPath, lib, fn, outErr);
     }
 
     bool loadModuleFromDiskLocked(keel::StringRef cacheKey, keel::StringRef libPath,
@@ -274,23 +290,9 @@ struct JitSessionImpl {
             outMod = *already;
             return true;
         }
-        auto libRes = keel::DynLib::open(libPath);
-        if (libRes.is_err()) {
-            outErr = keel::String::from(keel::error_message(libRes.error()));
-            return false;
-        }
-        keel::DynLib lib = keel::move(*libRes);
-        auto abiFn = lib.symbol<NumkitPluginAbiVersionFn>("numkit_plugin_abi_version");
-        if (!abiFn || abiFn() != NUMKIT_PLUGIN_ABI_VERSION) {
-            outErr = keel::String::from("incompatible plugin ABI version");
-            return false;
-        }
-        auto fn = lib.symbol<JitCallFn>("numkit_jit_call");
-        if (!fn) {
-            outErr = keel::String::from("missing numkit_jit_call symbol");
-            return false;
-        }
-        keel::discard(keel::fs_set_mtime_now(libPath));
+        keel::DynLib lib;
+        JitCallFn fn = nullptr;
+        if (!openValidatedJitLib(libPath, lib, fn, outErr)) return false;
         keel::discard(lib.release());
         outMod.cacheKey    = keel::String::from(cacheKey);
         outMod.libraryPath = keel::String::from(libPath);
@@ -342,13 +344,15 @@ struct JitSessionImpl {
     CompiledSpecialization compileOrLoad(keel::StringRef mSource,
                                          keel::StringRef entryName,
                                          keel::ArrayRef<InferredType> paramTypes,
-                                         JitCallFn *outFn = nullptr)
+                                         JitCallFn *outFn = nullptr,
+                                         keel::ArrayRef<sys::AotModuleDef> aotModules = {})
     {
         if (!numkit::codegen::aot::available())
             throw keel::Exception("numkit jit: no external C++ compiler available");
 
         const keel::String key = computeCacheKey(
-            mSource, entryName, paramTypes, opts.enableBridge);
+            mSource, entryName, paramTypes, opts.enableBridge, aotModules,
+            opts.sdkProfile.engineFactoryExpr.as_ref());
         const keel::String finalLibPath = keel::path_join(
             resolvedCacheDir, keel::format("{}{}", key, sharedLibExt()));
 
@@ -380,6 +384,9 @@ struct JitSessionImpl {
 
         ProjectOptions popts;
         popts.entryName = keel::String::from(entryName);
+        popts.aotModules.reserve(aotModules.size());
+        for (keel::usize i = 0u; i < aotModules.size(); ++i)
+            popts.aotModules.push_back(aotModules[i].clone());
         ProjectGraph pg = buildProjectGraphFromSource(mSource, "<jit>", popts);
         IrModule irMod  = lowerProjectToIr(pg, paramTypes, numkit::codegen::LowerMode::JitKernel);
         if (irMod.requiresSdk && !opts.enableBridge)
@@ -388,16 +395,20 @@ struct JitSessionImpl {
         KeelEmitOptions eopts;
         eopts.mode       = numkit::codegen::LowerMode::JitKernel;
         eopts.exportName = keel::format("__numkit_jit_{}", key.substr(0u, 16u));
+        eopts.sdkProfile = opts.sdkProfile.clone();
         KeelEmitResult em = emitKeelCpp(irMod, eopts);
-        const keel::String gdiag = numkit::codegen::aot::validateGeneratedKeelGuidelines(em.cppSource);
-        if (!gdiag.empty())
-            throw keel::Exception(keel::format("numkit jit: guideline violation: {}", gdiag).c_str());
 
         const keel::String tmpLibPath = keel::path_join(
             resolvedCacheDir,
             keel::format("{}.tmp.{}.{}{}", key, keel::monotonic_ns(), nextTempSequence(), sharedLibExt()));
+        numkit::codegen::aot::CompileOptions copts =
+            irMod.requiresSdk
+                ? driver::defaultMSdkCompileOptions(opts.sdkProfile, /*forPlugin=*/true)
+                : numkit::codegen::aot::defaultPluginCompileOptions();
+        numkit::codegen::aot::appendExtraAotDeps(copts, em.extraIncludeDirs.as_ref(),
+                                                 em.extraLinkLibs.as_ref());
         const numkit::codegen::aot::CompileResult cr = numkit::codegen::aot::compileToSharedLibrary(
-            em.cppSource, tmpLibPath, numkit::codegen::aot::defaultPluginCompileOptions(irMod.requiresSdk));
+            em.cppSource, tmpLibPath, copts);
         keel::discard(keel::fs_remove(keel::format("{}.cpp", tmpLibPath)));
         keel::discard(keel::fs_remove(keel::format("{}.obj", tmpLibPath)));
         keel::discard(keel::fs_remove(keel::format("{}.build.bat", tmpLibPath)));
@@ -453,21 +464,32 @@ InferredType inferArgType(const Value &v)
 
 keel::String computeCacheKey(keel::StringRef mSource, keel::StringRef entryName,
                              keel::ArrayRef<InferredType> paramTypes,
-                             bool enableBridge)
+                             bool enableBridge,
+                             keel::ArrayRef<sys::AotModuleDef> aotModules,
+                             keel::StringRef sdkFactoryId)
 {
     keel::crypto::Sha256 sha;
-    sha.update(keel::StringRef("numkit-jit-cache-keel-v11|"));
+    sha.update(keel::StringRef("numkit-jit-cache-keel-v13|"));
     const keel::String cxxEnv = sys::envGet("NUMKIT_CXX");
     const keel::StringRef cxxId = cxxEnv.empty() ? keel::StringRef(NUMKIT_CODEGEN_AOT_CXX) : cxxEnv.as_ref();
     const keel::String header = keel::format(
-        "abi={}|cxx={}|portable={}|bridge={}|entry={}|params=",
+        "abi={}|cxx={}|portable={}|bridge={}|sdk={}|entry={}|params=",
         keel::u32{NUMKIT_PLUGIN_ABI_VERSION}, cxxId, sys::envGet("NUMKIT_AOT_PORTABLE"),
-        enableBridge ? 1 : 0, entryName);
+        enableBridge ? 1 : 0, sdkFactoryId, entryName);
     sha.update(header.as_ref());
     for (keel::usize i = 0u; i < paramTypes.size(); ++i) {
         if (i > 0u) sha.update(keel::StringRef(","));
         const keel::String ts = paramTypes[i].str();
         sha.update(ts.as_ref());
+    }
+    if (!aotModules.empty()) {
+        sha.update(keel::StringRef("|aot="));
+        for (keel::usize i = 0u; i < aotModules.size(); ++i) {
+            const auto &m = aotModules[i];
+            const keel::String sig = keel::format("{}:{}:{}:{};", m.name, m.isPlugin ? 1 : 0,
+                                                  m.isIsolated ? 1 : 0, m.funcs.size());
+            sha.update(sig.as_ref());
+        }
     }
     sha.update(keel::StringRef("|src="));
     sha.update(mSource);
@@ -512,7 +534,7 @@ CompiledSpecialization JitSession::registerCompiledFunction(
     keel::ArrayRef<InferredType> paramTypes, keel::StringRef registerAs)
 {
     JitCallFn fn = nullptr;
-    CompiledSpecialization cs = impl_->compileOrLoad(mSource, entryName, paramTypes, &fn);
+    CompiledSpecialization cs = impl_->compileOrLoad(mSource, entryName, paramTypes, &fn, engine.aotModules());
     const keel::StringRef regName = registerAs.empty() ? entryName : registerAs;
     keel::Arc<JitSessionImpl> keepAlive = impl_;
     engine.registerDynamicFunction(
@@ -551,7 +573,8 @@ void JitSession::attachToEngine(Engine &engine)
                 if (a.numel() > maxNumel) maxNumel = a.numel();
             }
 
-            const keel::u64 srcFp = sourceFp != 0u ? sourceFp : keel::fnv1a64_chars(sourceText.data(), sourceText.size());
+            const keel::u64 rawFp = sourceFp != 0u ? sourceFp : keel::fnv1a64_chars(sourceText.data(), sourceText.size());
+            const keel::u64 srcFp = mixAotModulesFp(rawFp, eng.aotModules());
             char keyBuf[256];
             keel::String heapKey;
             keel::StringRef slotKeyRef;
@@ -593,7 +616,7 @@ void JitSession::attachToEngine(Engine &engine)
                     for (const Value &a : args) paramTypes.push_back(inferArgType(a));
                     if (slot->cacheKey.empty())
                         slot->cacheKey = computeCacheKey(sourceText, entryName, paramTypes.as_ref(),
-                                                         state->opts.enableBridge);
+                                                         state->opts.enableBridge, eng.aotModules());
                     if (const LoadedModule *inMem = state->modulesByKey.get(slot->cacheKey)) {
                         slot->nativeFn = inMem->fn;
                         fastFn = inMem->fn;
@@ -634,7 +657,8 @@ void JitSession::attachToEngine(Engine &engine)
             JitCallFn compiledFn = nullptr;
             bool okCompile = false;
             try {
-                keel::discard(state->compileOrLoad(sourceText, entryName, paramTypes.as_ref(), &compiledFn));
+                keel::discard(state->compileOrLoad(sourceText, entryName, paramTypes.as_ref(),
+                                                   &compiledFn, eng.aotModules()));
                 okCompile = (compiledFn != nullptr);
             } catch (...) {
                 okCompile = false;

@@ -81,6 +81,14 @@ IrStmtPtr makeStmt(IrStmtKind kind, keel::i32 line = 0);
 IrExprPtr coerceExpr(IrExprPtr expr, const IrType &target, keel::i32 line = 0);
 IrExprPtr boxExpr(IrExprPtr expr, keel::i32 line = 0);
 
+void pushUniqueModStr(keel::Array<keel::String> &dst, keel::StringRef val);
+IrExprPtr makeAotCallExpr(const ResolvedAotFn &raf,
+                          keel::StringRef registryKey,
+                          keel::Array<IrExprPtr> irArgs,
+                          keel::ArrayRef<ArgInfo> argInfos,
+                          FuncLoweringCtx &ctx,
+                          keel::i32 line);
+
 IrExprPtr lowerExpr(const ASTNode &node, FuncLoweringCtx &ctx,
                     bool insideSubscript = false);
 IrStmtPtr lowerStmt(const ASTNode &node, FuncLoweringCtx &ctx);

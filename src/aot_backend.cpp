@@ -30,8 +30,11 @@ driver::BuildOptions toBuildOpts(const AotCliBuildRequest &req)
     o.pluginNamespace = req.pluginNamespace.clone();
     o.searchPaths = req.searchPaths.clone();
     o.paramTypes = driver::parseTypeSpec(req.paramTypesSpec);
+    o.aotModules = req.aotModules.clone();
+    o.sdkProfile = req.sdkProfile.clone();
+    o.autoloadFn = req.autoloadFn;
+    o.autoloadCtx = req.autoloadCtx;
     o.emitMain = req.emitMain;
-    o.enforceKeelGuidelines = req.enforceKeelGuidelines;
     return o;
 }
 
@@ -46,11 +49,19 @@ public:
 
     ForeignAotModuleResult emitForeignModuleToCpp(keel::StringRef filePath,
                                                   keel::ArrayRef<ForeignArgSpec> argSpecs,
-                                                  LowerMode mode) const override
+                                                  LowerMode mode,
+                                                  keel::ArrayRef<sys::AotModuleDef> aotModules,
+                                                  numkit::codegen::AotAutoloadFn autoloadFn,
+                                                  void *autoloadCtx) const override
     {
         ForeignAotModuleResult res;
         try {
             ProjectOptions popts;
+            popts.aotModules.reserve(aotModules.size());
+            for (keel::usize i = 0u; i < aotModules.size(); ++i)
+                popts.aotModules.push_back(aotModules[i].clone());
+            popts.autoloadFn = autoloadFn;
+            popts.autoloadCtx = autoloadCtx;
             const ProjectGraph pg = buildProjectGraphFromFile(filePath, popts);
             keel::Array<InferredType> infArgs;
             infArgs.reserve(argSpecs.size());
@@ -69,6 +80,10 @@ public:
             res.requiresSdk = em.requiresSdk;
             res.cppSource = em.cppSource.clone();
             res.entryCppName = em.entryCppName.clone();
+            res.extraIncludes = em.extraIncludes.clone();
+            res.extraIncludeDirs = em.extraIncludeDirs.clone();
+            res.extraLinkLibs = em.extraLinkLibs.clone();
+            res.extraWasiSrcDirs = em.extraWasiSrcDirs.clone();
         } catch (const keel::Exception &e) {
             res.ok = false;
             res.errorMessage = keel::String::from(e.what());

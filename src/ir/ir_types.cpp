@@ -285,6 +285,47 @@ IrExprPtr coerceExpr(IrExprPtr expr, const IrType &target, keel::i32 line)
     return expr;
 }
 
+void pushUniqueModStr(keel::Array<keel::String> &dst, keel::StringRef val)
+{
+    if (val.empty()) return;
+    for (const auto &ex : dst) {
+        if (ex == val) return;
+    }
+    dst.push_back(keel::String::from(val));
+}
+
+IrExprPtr makeAotCallExpr(const ResolvedAotFn &raf,
+                          keel::StringRef registryKey,
+                          keel::Array<IrExprPtr> irArgs,
+                          keel::ArrayRef<ArgInfo> argInfos,
+                          FuncLoweringCtx &ctx,
+                          keel::i32 line)
+{
+    if (!raf.mod || !raf.fn) return nullptr;
+    for (const auto &a : irArgs) {
+        if (!a || a->type.isDynamic()) return nullptr;
+    }
+    IrType retType = (raf.fn->retKind == sys::AotTypeTag::Void)
+                         ? IrType::voidType()
+                         : lowerInferredType(ctx.ms.project.registry.apply(registryKey, argInfos),
+                                             ctx.ms.mod, ctx.classesPtr());
+    if (raf.fn->retKind != sys::AotTypeTag::Void && retType.isDynamic())
+        return nullptr;
+    for (const auto &inc : raf.mod->includes) pushUniqueModStr(ctx.ms.mod.aotIncludes, inc.as_ref());
+    for (const auto &d : raf.mod->includeDirs) pushUniqueModStr(ctx.ms.mod.extraIncludeDirs, d.as_ref());
+    for (const auto &l : raf.mod->linkLibs) pushUniqueModStr(ctx.ms.mod.extraLinkLibs, l.as_ref());
+    for (const auto &w : raf.mod->wasiSrcDirs) pushUniqueModStr(ctx.ms.mod.extraWasiSrcDirs, w.as_ref());
+
+    const keel::i32 fnIdx = keel::as<keel::i32>(ctx.ms.mod.aotFns.size());
+    ctx.ms.mod.aotFns.push_back(raf.fn->clone());
+    auto call = makeExpr(IrExprKind::AotCall, keel::move(retType), line);
+    call->strVal = raf.fn->cppFuncName.clone();
+    call->bitsVal = raf.fn->i64ArgMask;
+    call->aotFnIdx = fnIdx;
+    for (auto &a : irArgs) call->args.push_back(keel::move(a));
+    return call;
+}
+
 } // namespace ir_detail
 
 keel::String IrType::cppTypeName(keel::ArrayRef<IrStructDef> structs,

@@ -161,7 +161,7 @@ enum class IrExprKind : keel::u8 {
     NumberLit, IntLit, BoolLit, ImagLit, StringLit, VarRef, EndVal,
     UnaryOp, BinaryOp, Colon, MatrixLit, CellLit,
     IndexRead, CellRead, FieldRead, DynFieldRead, RawPtrRead,
-    BuiltinCall, UserCall, MethodCall, ClassCtor,
+    BuiltinCall, AotCall, UserCall, MethodCall, ClassCtor,
     SdkCall, SdkEval, Box, Unbox,
 };
 
@@ -171,10 +171,11 @@ using IrExprPtr = keel::UniquePtr<IrExpr>;
 struct IrExpr {
     IrExprKind                          kind = IrExprKind::NumberLit;
     IrType                              type;
-    keel::i32                           line    = 0;
-    keel::f64                           f64Val  = 0.0;
-    keel::u64                           bitsVal = 0u;
-    bool                                boolVal = false;
+    keel::i32                           line     = 0;
+    keel::i32                           aotFnIdx = -1;
+    keel::f64                           f64Val   = 0.0;
+    keel::u64                           bitsVal  = 0u;
+    bool                                boolVal  = false;
     keel::String                        strVal;
     keel::Array<IrExprPtr>              args;
     keel::Array<keel::Array<IrExprPtr>> grid;
@@ -276,10 +277,15 @@ struct IrModule {
     keel::Array<IrClassDef>   classes;
     keel::Array<IrFunction>   functions;
     keel::String              entryFilePath;
-    keel::Array<keel::String> embeddedSearchDirs;
-    keel::Array<keel::String> embeddedMSources;
-    keel::Array<keel::String> embeddedClassSources;
-    bool                      requiresSdk = false;
+    keel::Array<keel::String>      embeddedSearchDirs;
+    keel::Array<keel::String>      embeddedMSources;
+    keel::Array<keel::String>      embeddedClassSources;
+    keel::Array<sys::AotFnDef>     aotFns;
+    keel::Array<keel::String>      aotIncludes;
+    keel::Array<keel::String>      extraIncludeDirs;
+    keel::Array<keel::String>      extraLinkLibs;
+    keel::Array<keel::String>      extraWasiSrcDirs;
+    bool                           requiresSdk = false;
     keel::Array<keel::String> sdkReasons;
 
     IrModule() noexcept = default;

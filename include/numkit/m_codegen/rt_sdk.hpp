@@ -20,15 +20,14 @@ class Engine;
 
 namespace numkit::m_codegen::rt {
 
-// Factory hook allowing L3 bundle to supply a full StandardEngine without
-// creating an L2 -> L3 dependency from m_lang onto bundle.
+// Optional factory hook passed explicitly to SdkSession so upper layers
+// (e.g. L3 bundle) can supply a full StandardEngine without global state.
 using SdkEngineFactoryFn = keel::UniquePtr<Engine>(*)(keel::Allocator *);
-void setDefaultSdkEngineFactory(SdkEngineFactoryFn fn) noexcept;
 
 // ── Thread-safe per-instance Engine session ─────────────────────────────
 class SdkSession {
 public:
-    SdkSession();
+    explicit SdkSession(SdkEngineFactoryFn factory = nullptr);
     ~SdkSession();
 
     SdkSession(const SdkSession &) = delete;

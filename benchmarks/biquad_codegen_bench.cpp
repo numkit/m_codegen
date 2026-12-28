@@ -99,8 +99,10 @@ BiquadFn loadGeneratedBiquad()
 #else
     const keel::String libPath = keel::path_join(base, "libnumkit_biquad_gen.so");
 #endif
-    if (!numkit::codegen::aot::compileToSharedLibrary(em.cppSource, libPath,
-                                     numkit::codegen::aot::defaultPluginCompileOptions(em.requiresSdk)).ok()) {
+    const numkit::codegen::aot::CompileOptions copts =
+        em.requiresSdk ? numkit::m_codegen::driver::defaultMSdkCompileOptions({}, true)
+                       : numkit::codegen::aot::defaultPluginCompileOptions();
+    if (!numkit::codegen::aot::compileToSharedLibrary(em.cppSource, libPath, copts).ok()) {
         return nullptr;
     }
 

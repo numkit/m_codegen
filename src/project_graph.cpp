@@ -178,11 +178,190 @@ void populateEntry(ProjectGraph &pg, const ProjectOptions &opts)
     }
 }
 
+void collectReferencedModulePrefixes(const ASTNode &node,
+                                     keel::Array<keel::String> &out,
+                                     keel::HashSet<keel::String> &seen)
+{
+    if (node.type == NodeType::CALL && !node.children.empty() && node.children[0]
+        && node.children[0]->type == NodeType::FIELD_ACCESS
+        && !node.children[0]->children.empty() && node.children[0]->children[0]
+        && node.children[0]->children[0]->type == NodeType::IDENTIFIER) {
+        const keel::StringRef prefix = node.children[0]->children[0]->strValue.as_ref();
+        if (!prefix.empty() && !seen.contains(prefix)) {
+            seen.insert(keel::String::from(prefix));
+            out.push_back(keel::String::from(prefix));
+        }
+    }
+    for (const auto &c : node.children)
+        if (c) collectReferencedModulePrefixes(*c, out, seen);
+    for (const auto &br : node.branches) {
+        if (br.cond) collectReferencedModulePrefixes(*br.cond, out, seen);
+        if (br.body) collectReferencedModulePrefixes(*br.body, out, seen);
+    }
+    if (node.elseBranch)
+        collectReferencedModulePrefixes(*node.elseBranch, out, seen);
+}
+
+bool aotParamMatchesInferred(sys::AotTypeTag tag, const InferredType &t) noexcept
+{
+    if (tag == sys::AotTypeTag::Any) return t.isConcrete();
+    if (!t.isConcrete() || t.isStruct() || t.isObject()) return false;
+    switch (tag) {
+    case sys::AotTypeTag::MatRealOrComplexF64:
+        return !t.shape.isScalar() && (t.dtype == ValueType::DOUBLE || t.dtype == ValueType::COMPLEX);
+    case sys::AotTypeTag::MatF64:
+        return !t.shape.isScalar() && t.dtype == ValueType::DOUBLE;
+    case sys::AotTypeTag::MatF32:
+        return !t.shape.isScalar() && t.dtype == ValueType::SINGLE;
+    case sys::AotTypeTag::MatC64:
+        return !t.shape.isScalar() && t.dtype == ValueType::COMPLEX;
+    case sys::AotTypeTag::MatC32:
+        return !t.shape.isScalar() && t.dtype == ValueType::COMPLEX_SINGLE;
+    case sys::AotTypeTag::MatI64:
+        return !t.shape.isScalar() && t.dtype == ValueType::INT64;
+    case sys::AotTypeTag::MatBool:
+        return !t.shape.isScalar() && t.dtype == ValueType::LOGICAL;
+    case sys::AotTypeTag::ScalarNumeric:
+    case sys::AotTypeTag::F64:
+    case sys::AotTypeTag::F32:
+    case sys::AotTypeTag::I64:
+        return t.shape.isScalar() && t.dtype != ValueType::COMPLEX
+               && t.dtype != ValueType::COMPLEX_SINGLE
+               && t.dtype != ValueType::STRING
+               && t.dtype != ValueType::CHAR;
+    case sys::AotTypeTag::Bool:
+        return t.shape.isScalar() && t.dtype == ValueType::LOGICAL;
+    case sys::AotTypeTag::Str:
+        return t.dtype == ValueType::STRING;
+    default:
+        return false;
+    }
+}
+
+bool aotFnMatchesArgTypes(const sys::AotFnDef &fn, keel::ArrayRef<InferredType> argTypes) noexcept
+{
+    if (!fn.acceptsArity(argTypes.size())) return false;
+    for (keel::usize i = 0u; i < argTypes.size(); ++i) {
+        if (i < fn.paramTypes.size()) {
+            if (!aotParamMatchesInferred(fn.paramTypes[i], argTypes[i]))
+                return false;
+        } else if (!argTypes[i].isConcrete()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool aotFnMatchesArgInfos(const sys::AotFnDef &fn, keel::ArrayRef<ArgInfo> args) noexcept
+{
+    if (!fn.acceptsArity(args.size())) return false;
+    for (keel::usize i = 0u; i < args.size(); ++i) {
+        if (i < fn.paramTypes.size()) {
+            if (!aotParamMatchesInferred(fn.paramTypes[i], args[i].type))
+                return false;
+        } else if (!args[i].type.isConcrete()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+InferredType inferAotReturnType(const sys::AotFnDef &fn, keel::ArrayRef<ArgInfo> args)
+{
+    auto shapeForMatOut = [&]() -> Shape {
+        if (args.size() >= 1u && (fn.i64ArgMask & 1u) != 0u) {
+            if (args[0u].constant.isKnown() && args[0u].constant.value >= 0.0)
+                return Shape::dims(keel::as<keel::usize>(args[0u].constant.value), 1u);
+            return Shape::colVector();
+        }
+        if (args.size() == 1u && !args[0u].type.shape.isScalar())
+            return args[0u].type.shape.clone();
+        return Shape::unknown();
+    };
+    switch (fn.retKind) {
+    case sys::AotTypeTag::MatC64:  return InferredType::concrete(ValueType::COMPLEX, shapeForMatOut());
+    case sys::AotTypeTag::MatC32:  return InferredType::concrete(ValueType::COMPLEX_SINGLE, shapeForMatOut());
+    case sys::AotTypeTag::MatF64:  return InferredType::concrete(ValueType::DOUBLE, shapeForMatOut());
+    case sys::AotTypeTag::MatF32:  return InferredType::concrete(ValueType::SINGLE, shapeForMatOut());
+    case sys::AotTypeTag::MatI64:  return InferredType::concrete(ValueType::INT64, shapeForMatOut());
+    case sys::AotTypeTag::MatBool: return InferredType::concrete(ValueType::LOGICAL, shapeForMatOut());
+    case sys::AotTypeTag::F64:     return InferredType::scalar(ValueType::DOUBLE);
+    case sys::AotTypeTag::F32:     return InferredType::scalar(ValueType::SINGLE);
+    case sys::AotTypeTag::I64:     return InferredType::scalar(ValueType::INT64);
+    case sys::AotTypeTag::Bool:    return InferredType::scalar(ValueType::LOGICAL);
+    case sys::AotTypeTag::Str:     return InferredType::concrete(ValueType::STRING, Shape::scalar());
+    case sys::AotTypeTag::Void:    return InferredType::scalar(ValueType::EMPTY);
+    default:                       return InferredType::dynamic();
+    }
+}
+
+bool hasAotModuleNamed(keel::ArrayRef<sys::AotModuleDef> mods, keel::StringRef name) noexcept
+{
+    for (keel::usize i = 0u; i < mods.size(); ++i) {
+        if (mods[i].name == name) return true;
+    }
+    return false;
+}
+
+bool isExportedBareByAotModules(keel::ArrayRef<sys::AotModuleDef> mods, keel::StringRef fnName) noexcept
+{
+    for (keel::usize i = 0u; i < mods.size(); ++i) {
+        if (mods[i].isIsolated) continue;
+        for (const auto &fn : mods[i].funcs) {
+            if (fn.name == fnName && (mods[i].isPlugin || fn.scope == ExportScope::CoreBuiltin))
+                return true;
+        }
+    }
+    return false;
+}
+
+void registerAotModuleTransfers(ProjectGraph &pg)
+{
+    auto addOverloadTransfer = [&](keel::StringRef key, keel::Array<sys::AotFnDef> overloads) {
+        pg.registry.add(key, [overloads = keel::move(overloads)](keel::ArrayRef<ArgInfo> args) -> InferredType {
+            for (const auto &fn : overloads) {
+                if (aotFnMatchesArgInfos(fn, args))
+                    return inferAotReturnType(fn, args);
+            }
+            return InferredType::dynamic();
+        });
+    };
+
+    keel::HashMap<keel::String, keel::Array<sys::AotFnDef>> qualMap;
+    keel::HashMap<keel::String, keel::Array<sys::AotFnDef>> bareCoreMap;
+    keel::HashMap<keel::String, keel::Array<sys::AotFnDef>> barePlugMap;
+
+    for (const auto &mod : pg.aotModules) {
+        for (const auto &fn : mod.funcs) {
+            const keel::String qualKey = keel::format("{}.{}", mod.name, fn.name);
+            qualMap.get_or_insert(qualKey, keel::Array<sys::AotFnDef>{}).push_back(fn.clone());
+            if (!mod.isIsolated) {
+                if (!mod.isPlugin && fn.scope == ExportScope::CoreBuiltin) {
+                    bareCoreMap.get_or_insert(fn.name.clone(), keel::Array<sys::AotFnDef>{}).push_back(fn.clone());
+                } else if (mod.isPlugin) {
+                    barePlugMap.get_or_insert(fn.name.clone(), keel::Array<sys::AotFnDef>{}).push_back(fn.clone());
+                }
+            }
+        }
+    }
+
+    for (auto [k, list] : qualMap) {
+        if (!pg.registry.has(k)) addOverloadTransfer(k.as_ref(), keel::move(list));
+    }
+    for (auto [k, list] : bareCoreMap) {
+        if (!pg.registry.has(k)) addOverloadTransfer(k.as_ref(), keel::move(list));
+    }
+    for (auto [k, list] : barePlugMap) {
+        if (!pg.registry.has(k)) addOverloadTransfer(k.as_ref(), keel::move(list));
+    }
+}
+
 ProjectGraph buildProjectGraphImpl(keel::StringRef entryPath,
                                    keel::StringRef entrySource,
                                    const ProjectOptions &opts)
 {
     ProjectGraph pg;
+    pg.aotModules = opts.aotModules.clone();
     registerStandardTransfers(pg.registry);
 
     // Build file index from search paths (plus entry directory when on disk).
@@ -244,6 +423,28 @@ ProjectGraph buildProjectGraphImpl(keel::StringRef entryPath,
         if (u.root) collectClassesPermissive(*u.root, pg);
     }
 
+    // Optional lazy plugin autoloading for CLI/cross-language AOT.
+    if (opts.autoloadFn != nullptr) {
+        keel::Array<keel::String> modPrefixes;
+        keel::HashSet<keel::String> seenMods;
+        for (const auto &u : pg.units) {
+            if (u.root) collectReferencedModulePrefixes(*u.root, modPrefixes, seenMods);
+        }
+        for (const auto &mp : modPrefixes) {
+            if (!hasAotModuleNamed(pg.aotModules.as_ref(), mp.as_ref()) && !pg.classes.has(mp))
+                keel::discard(opts.autoloadFn(mp.as_ref(), /*isModuleName=*/true, pg.aotModules, opts.autoloadCtx));
+        }
+        for (const auto &sym : pg.unresolvedCalls) {
+            if (!pg.functions.has(sym) && !pg.classes.has(sym) && !pg.registry.has(sym)
+                && !isExportedBareByAotModules(pg.aotModules.as_ref(), sym.as_ref())) {
+                keel::discard(opts.autoloadFn(sym.as_ref(), /*isModuleName=*/false, pg.aotModules, opts.autoloadCtx));
+            }
+        }
+    }
+
+    if (!pg.aotModules.empty())
+        registerAotModuleTransfers(pg);
+
     registerUserFunctions(pg.registry, pg.functions);
     if (pg.classes.size() > 0u) {
         registerClassMethods(pg.registry, pg.classes);
@@ -272,6 +473,41 @@ bool astContainsNode(const ASTNode &root, const ASTNode *target) noexcept
 }
 
 } // namespace
+
+ResolvedAotFn ProjectGraph::findQualifiedAotFn(
+    keel::StringRef modName, keel::StringRef fnName,
+    keel::ArrayRef<InferredType> argTypes) const noexcept
+{
+    for (const auto &mod : aotModules) {
+        if (mod.name != modName) continue;
+        for (const auto &fn : mod.funcs) {
+            if (fn.name == fnName && aotFnMatchesArgTypes(fn, argTypes))
+                return ResolvedAotFn{&mod, &fn};
+        }
+    }
+    return {};
+}
+
+ResolvedAotFn ProjectGraph::findBareAotFn(
+    keel::StringRef fnName,
+    keel::ArrayRef<InferredType> argTypes) const noexcept
+{
+    for (const auto &mod : aotModules) {
+        if (mod.isPlugin || mod.isIsolated) continue;
+        for (const auto &fn : mod.funcs) {
+            if (fn.scope == ExportScope::CoreBuiltin && fn.name == fnName && aotFnMatchesArgTypes(fn, argTypes))
+                return ResolvedAotFn{&mod, &fn};
+        }
+    }
+    for (const auto &mod : aotModules) {
+        if (!mod.isPlugin || mod.isIsolated) continue;
+        for (const auto &fn : mod.funcs) {
+            if (fn.name == fnName && aotFnMatchesArgTypes(fn, argTypes))
+                return ResolvedAotFn{&mod, &fn};
+        }
+    }
+    return {};
+}
 
 keel::String ProjectGraph::findFunctionUnitPath(const ASTNode *fnDef) const
 {

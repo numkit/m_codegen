@@ -6,9 +6,11 @@
 // reachable units, and registers user functions and classes for interprocedural
 // type inference.
 
+#include <numkit/codegen/lang_aot_backend.hpp>
 #include <numkit/m_codegen/classinfo.hpp>
 #include <numkit/m_codegen/monomorphize.hpp>
 #include <numkit/m_codegen/transfer.hpp>
+#include <numkit/sys/aot_module.hpp>
 
 #include <numkit/m_lang/ast.hpp>
 
@@ -29,21 +31,28 @@ enum class EntryKind : keel::u8 {
 };
 
 struct ProjectOptions {
-    keel::Array<keel::String> searchPaths;
-    keel::String              entryName;
-    bool                      recursive = true;
-    keel::usize               maxFiles  = 512u;
+    keel::Array<keel::String>      searchPaths;
+    keel::String                   entryName;
+    keel::Array<sys::AotModuleDef> aotModules;
+    numkit::codegen::AotAutoloadFn autoloadFn = nullptr;
+    void                          *autoloadCtx = nullptr;
+    bool                           recursive = true;
+    keel::usize                    maxFiles  = 512u;
 
     ProjectOptions() noexcept = default;
     ProjectOptions(const ProjectOptions &o)
         : searchPaths(o.searchPaths.clone()), entryName(o.entryName.clone()),
-          recursive(o.recursive), maxFiles(o.maxFiles)
+          aotModules(o.aotModules.clone()), autoloadFn(o.autoloadFn),
+          autoloadCtx(o.autoloadCtx), recursive(o.recursive), maxFiles(o.maxFiles)
     {}
     ProjectOptions &operator=(const ProjectOptions &o)
     {
         if (this != &o) {
             searchPaths = o.searchPaths.clone();
             entryName   = o.entryName.clone();
+            aotModules  = o.aotModules.clone();
+            autoloadFn  = o.autoloadFn;
+            autoloadCtx = o.autoloadCtx;
             recursive   = o.recursive;
             maxFiles    = o.maxFiles;
         }
@@ -66,6 +75,11 @@ struct ParsedUnit {
     ~ParsedUnit() noexcept = default;
 };
 
+struct ResolvedAotFn {
+    const sys::AotModuleDef *mod = nullptr;
+    const sys::AotFnDef     *fn  = nullptr;
+};
+
 class ProjectGraph {
 public:
     ProjectGraph() noexcept = default;
@@ -73,18 +87,19 @@ public:
     ProjectGraph &operator=(ProjectGraph &&) noexcept = default;
     ~ProjectGraph() noexcept = default;
 
-    keel::Array<ParsedUnit>     units;
-    EntryKind                   entryKind = EntryKind::Script;
-    keel::String                entryName;
-    const ASTNode              *entryNode = nullptr;
-    ASTNode                     syntheticScriptFn;
+    keel::Array<ParsedUnit>        units;
+    EntryKind                      entryKind = EntryKind::Script;
+    keel::String                   entryName;
+    const ASTNode                 *entryNode = nullptr;
+    ASTNode                        syntheticScriptFn;
 
-    TransferRegistry            registry;
-    FunctionTable               functions;
-    ClassRegistry               classes;
-    keel::HashSet<keel::String> dynamicClassNames;
-    keel::Array<keel::String>   unresolvedCalls;
-    keel::Array<keel::String>   diagnostics;
+    TransferRegistry               registry;
+    FunctionTable                  functions;
+    ClassRegistry                  classes;
+    keel::Array<sys::AotModuleDef> aotModules;
+    keel::HashSet<keel::String>    dynamicClassNames;
+    keel::Array<keel::String>      unresolvedCalls;
+    keel::Array<keel::String>      diagnostics;
 
     [[nodiscard]] const ASTNode *findFunction(keel::StringRef name) const
     {
@@ -94,6 +109,12 @@ public:
     {
         return dynamicClassNames.contains(name);
     }
+    [[nodiscard]] ResolvedAotFn findQualifiedAotFn(
+        keel::StringRef modName, keel::StringRef fnName,
+        keel::ArrayRef<InferredType> argTypes) const noexcept;
+    [[nodiscard]] ResolvedAotFn findBareAotFn(
+        keel::StringRef fnName,
+        keel::ArrayRef<InferredType> argTypes) const noexcept;
     [[nodiscard]] const ParsedUnit *entryUnit() const noexcept
     {
         for (const auto &u : units)

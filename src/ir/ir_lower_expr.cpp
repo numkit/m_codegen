@@ -285,9 +285,45 @@ IrExprPtr lowerCallNode(const ASTNode &expr, FuncLoweringCtx &ctx)
             }
         }
 
+        // 4b. Bare AOT module function (CoreBuiltin or non-isolated plugin).
+        if (const ResolvedAotFn raf = ctx.ms.project.findBareAotFn(name, argTypes.as_ref()); raf.fn != nullptr) {
+            if (auto aotCall = makeAotCallExpr(raf, name, keel::move(irArgs), argInfos.as_ref(), ctx, expr.line))
+                return aotCall;
+            // Re-lower args only if makeAotCallExpr declined (extremely rare dynamic retType).
+            irArgs.clear();
+            for (keel::usize i = 1u; i < expr.children.size(); ++i) {
+                if (expr.children[i]) irArgs.push_back(lowerExpr(*expr.children[i], ctx));
+            }
+        }
+
         // 5. Hybrid SDK fallback.
         return lowerSdkCall(name, keel::move(irArgs), ctx, expr.line,
                             keel::format("call to dynamic/external function '{}'", name));
+    }
+
+    // Qualified AOT module call: `mod.fn(args)` (when `mod` is not a variable or class).
+    if (callee.type == NodeType::FIELD_ACCESS && !callee.children.empty()
+        && callee.children[0] && callee.children[0]->type == NodeType::IDENTIFIER) {
+        const keel::StringRef modName = callee.children[0]->strValue.as_ref();
+        if (!ctx.vars.get(modName) && !ctx.ms.project.classes.byName(modName)) {
+            keel::Array<IrExprPtr>    irArgs;
+            keel::Array<ArgInfo>      argInfos;
+            keel::Array<InferredType> argTypes;
+            for (keel::usize i = 1u; i < expr.children.size(); ++i) {
+                if (!expr.children[i]) continue;
+                const AbstractValue av = inferExpr(*expr.children[i], ctx.env,
+                                                   ctx.ms.project.registry, ctx.classesPtr());
+                argInfos.push_back(av.asArg());
+                argTypes.push_back(av.type.clone());
+                irArgs.push_back(lowerExpr(*expr.children[i], ctx));
+            }
+            if (const ResolvedAotFn raf = ctx.ms.project.findQualifiedAotFn(modName, callee.strValue, argTypes.as_ref());
+                raf.fn != nullptr) {
+                const keel::String qualKey = keel::format("{}.{}", modName, callee.strValue);
+                if (auto aotCall = makeAotCallExpr(raf, qualKey.as_ref(), keel::move(irArgs), argInfos.as_ref(), ctx, expr.line))
+                    return aotCall;
+            }
+        }
     }
 
     // Class method call: `obj.method(args)`
