@@ -23,6 +23,7 @@ struct JitOptions {
     numkit::codegen::SdkHostProfile sdkProfile;
     bool                            enableDiskCache         = true;
     bool                            enableBridge            = false;
+    bool                            asyncCompile            = false;
     keel::usize                     hotThreshold            = 2u;
     keel::usize                     largeArrayElemThreshold = 65536u;
     keel::usize                     maxDiskCacheBytes       = 256u * 1024u * 1024u;
@@ -33,6 +34,7 @@ struct JitOptions {
         : cacheDir(o.cacheDir.clone()),
           sdkProfile(o.sdkProfile.clone()),
           enableDiskCache(o.enableDiskCache), enableBridge(o.enableBridge),
+          asyncCompile(o.asyncCompile),
           hotThreshold(o.hotThreshold),
           largeArrayElemThreshold(o.largeArrayElemThreshold),
           maxDiskCacheBytes(o.maxDiskCacheBytes), maxDiskCacheFiles(o.maxDiskCacheFiles)
@@ -44,6 +46,7 @@ struct JitOptions {
             sdkProfile              = o.sdkProfile.clone();
             enableDiskCache         = o.enableDiskCache;
             enableBridge            = o.enableBridge;
+            asyncCompile            = o.asyncCompile;
             hotThreshold            = o.hotThreshold;
             largeArrayElemThreshold = o.largeArrayElemThreshold;
             maxDiskCacheBytes       = o.maxDiskCacheBytes;
